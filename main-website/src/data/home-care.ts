@@ -32,89 +32,42 @@ export const states = {
   WV: "West Virginia",
   OH: "Ohio",
 };
-export const layers = [
-  [
-    "55+ and active adult communities",
-    "We map the age-restricted and active adult communities in your service area and mail the households on the carrier routes that cover them.",
-    "55+ communities",
-  ],
-  [
-    "Senior-dense ZIP codes and routes",
-    "Census data shows the share of residents 65 and older by ZIP code and neighborhood. We start where that share runs highest.",
-    "senior-dense routes",
-  ],
-  [
-    "Ability to pay",
-    "For private-pay care, we layer household income and home value to reach families who can afford ongoing hours.",
-    "household income and home value",
-  ],
-  [
-    "Long-time homeowners",
-    "People who have owned the same home for years are often determined to stay in it. That is exactly who home care keeps at home.",
-    "long-time homeowners",
-  ],
-  [
-    "Adult children nearby",
-    "Reach Gen X and younger Boomer homeowners with a message written for the son or daughter arranging care.",
-    "adult children nearby",
-  ],
-  [
-    "Your real service radius",
-    "We draw the map around your office and the drive times your caregivers will actually make.",
-    "caregiver drive times",
-  ],
-  [
-    "Smart exclusions",
-    "Remove current clients, households outside your licensed territory and, when you want a fresh list, homes you mailed last round.",
-    "client and territory exclusions",
-  ],
+export const listCriteria = [
+  "Owner-occupied homes",
+  "Householder age 65+, or adult children 45 to 75",
+  "Home value and length of residence, for private-pay agencies",
+  "Inside the ZIP codes, towns or 55+ communities you serve",
 ];
 export const audiences = [
   {
     id: "adultkids",
     name: "Adult children, 45 to 75",
-    desc: "Gen X and younger Boomers who own homes in ZIP codes with a high share of residents 65 and older. They make or steer the decision.",
-    tag: "For families caring for a parent",
-    title:
-      "Worried about Mom living alone? You don’t have to figure this out by yourself.",
-    body: "Talk to a local care coordinator tonight. No pressure, just a plan that keeps her home and safe.",
-    why: "This is the person up at 11pm searching for answers. The card speaks to the guilt and the worry, then gives them one easy next step.",
+    hook: "Reach the one who makes the call.",
+    line: "The son or daughter nearby chooses the agency. Your card is on their kitchen counter first.",
   },
   {
     id: "seniors",
-    name: "Homeowners 65 and older",
-    desc: "Targeted list by age and homeownership. Large type, plain language, one phone number.",
-    tag: "For homeowners",
-    title: "A little help can make staying home easier.",
-    body: "Talk with our local team about support that fits your routine.",
-    why: "A simple message gives the reader control over the next step.",
+    name: "Homeowners 65+",
+    hook: "Private-pay clients who own their home.",
+    line: "Homeownership is a strong ability-to-pay signal. Big type, plain words, one phone number.",
   },
   {
     id: "communities",
     name: "55+ and active adult communities",
-    desc: "Carrier routes that cover age-restricted and active adult communities, mailed saturation style.",
-    tag: "Care in your community",
-    title: "There’s help close to home.",
-    body: "Ask about everyday support in your neighborhood, on your schedule.",
-    why: "A neighborhood message makes the service feel close and familiar.",
+    hook: "A whole community on one route.",
+    line: "Mail every door in the carrier routes that cover these communities.",
   },
   {
     id: "referral",
     name: "Referral sources",
-    desc: "Discharge planners, physician offices, senior centers, elder law attorneys and assisted living staff.",
-    tag: "For referral partners",
-    title: "A local point of contact for your next referral.",
-    body: "Contact our intake team. We respond within [YOUR TIMEFRAME].",
-    why: "A clear intake contact and an agency-confirmed response time help partners plan.",
+    hook: "Be the name on the discharge planner’s desk.",
+    line: "Discharge planners, physician offices, elder law attorneys and senior centers refer families every week.",
   },
   {
     id: "recruit",
     name: "Caregiver recruiting",
-    desc: "Households within a short drive of your office, plus nursing and CNA program areas.",
-    tag: "For local caregivers",
-    title: "Care for people in your own community.",
-    body: "Get in touch with our team about caregiving opportunities close to home.",
-    why: "Location and a clear invitation help prospective caregivers take the first step.",
+    hook: "Can’t staff the hours? Mail for caregivers too.",
+    line: "Recruit aides who live close to the clients they’ll serve, including near CNA and nursing programs.",
   },
 ];
 export const steps = [

@@ -7,7 +7,7 @@ import {
   audiences,
   faqs,
   intents,
-  layers,
+  listCriteria,
   states,
   steps,
   types,
@@ -98,9 +98,6 @@ const ads = ["Mail only", "Meta ads", "ChatGPT ads", "Meta and ChatGPT ads"];
               calls. Your postcard should already be on the kitchen counter.
             </p>
             <div class="actions">
-              <a id="hero-action" class="btn" href="#tools">
-                Run my numbers
-              </a>
               <a class="btn outline" href="#why">
                 Why mail works
               </a>
@@ -110,6 +107,7 @@ const ads = ["Mail only", "Meta ads", "ChatGPT ads", "Meta and ChatGPT ads"];
               you give us an email.
             </small>
           </div>
+          <div class="stack hero-side">
           <aside class="panel tailor">
             <h2>Tailor this page to you</h2>
             {[
@@ -142,22 +140,19 @@ const ads = ["Mail only", "Meta ads", "ChatGPT ads", "Meta and ChatGPT ads"];
               </select>
             </label>
           </aside>
+          <a id="hero-action" class="btn" href="#tools">
+            Run my numbers
+          </a>
+          </div>
         </div>
       </section>
       <div id="sections" class="wrap">
         <section id="why">
           <span class="tag">Awareness</span>
-          <h2>
-            Every home care client comes with a second decision-maker. Your
-            postcard has to win both.
-          </h2>
+          <h2>Two people read your card. Win both.</h2>
           <p class="intro">
-            One of them wants to stay in the house they’ve lived in for 40 years
-            and keeps insisting they’re fine. The other is a son or daughter
-            juggling a job, their own family and a parent who won’t ask for
-            help. That’s the person researching care at 11pm, right after the
-            second fall or the third missed dose. A postcard on the kitchen
-            counter gets seen by both of them.
+            The parent who wants to stay home. The adult child who makes the
+            call. One postcard on the kitchen counter reaches them both.
           </p>
           <div class="three">
             <article class="panel">
@@ -193,52 +188,24 @@ const ads = ["Mail only", "Meta ads", "ChatGPT ads", "Meta and ChatGPT ads"];
             Don’t mail the whole town. Mail the streets where your next clients
             live.
           </h2>
-          <p class="intro">
-            Most agencies blanket a few ZIP codes and hope. We stack the layers
-            below to find the best-case neighborhoods for your agency, starting
-            with 55+ and active adult communities. Turn layers on and off to
-            build your own targeting mix.
-          </p>
           <div class="split">
-            <fieldset class="stack">
-              <legend class="sr-only">Targeting layers</legend>
-              {layers.map(([title, desc], i) => (
-                <label class="choice">
-                  <input type="checkbox" name="layer" value={i} checked />
-                  <span class="row">
-                    <strong>
-                      {i + 1}. {title}
-                    </strong>
-                    <span class="mix"></span>
-                  </span>
-                  <span>{desc}</span>
-                </label>
-              ))}
-            </fieldset>
+            <div class="panel">
+              <p class="intro">
+                We build your list from USA Data household records and only
+                mail the homes that fit:
+              </p>
+              <ul class="criteria">
+                {listCriteria.map((c) => <li>{c}</li>)}
+              </ul>
+            </div>
             <div class="stack">
-              <aside class="panel dark">
-                <h3 class="over">Your targeting mix</h3>
-                <p id="mix">
-                  Reach 55+ communities, senior-dense routes, long-time
-                  homeowners and adult children nearby in New Jersey.
-                </p>
-                <p id="mix-tip">
-                  Best case for private duty: filter for ability to pay and
-                  include adult children nearby.
-                </p>
-                <a class="btn" href="#plan">
-                  Map my best neighborhoods
-                </a>
-              </aside>
               <p id="local-note" class="panel">
                 In New Jersey: Ocean County is home to active adult communities
                 from Toms River to Manchester and Lakewood. Monroe Township in
                 Middlesex County is another.
               </p>
               <p class="note">
-                <strong>What we never target:</strong> health conditions,
-                diagnoses or anything medical. We build lists from age, place
-                and household data only.
+                We never target health conditions, diagnoses or medical data.
               </p>
             </div>
           </div>
@@ -330,8 +297,9 @@ const ads = ["Mail only", "Meta ads", "ChatGPT ads", "Meta and ChatGPT ads"];
                       value={a.id}
                       checked={i === 0}
                     />
-                    <strong>{a.name}</strong>
-                    <span>{a.desc}</span>
+                    <span class="over">{a.name}</span>
+                    <strong>{a.hook}</strong>
+                    <span>{a.line}</span>
                   </label>
                 ))}
               </fieldset>
@@ -348,24 +316,26 @@ const ads = ["Mail only", "Meta ads", "ChatGPT ads", "Meta and ChatGPT ads"];
               <h3 class="caption">Live postcard preview, 6 × 11 front</h3>
               <article class="postcard" aria-label="Postcard preview">
                 <div>
-                  <p class="over" id="post-tag">
-                    {audiences[0].tag}
+                  <p class="over">For home care agency owners</p>
+                  <h3>Your next private-pay client checks the mailbox every day.</h3>
+                  <p>
+                    We put your agency on the kitchen counter of homeowners 65+
+                    and the adult children who make the call, in the towns you
+                    serve. Three drops. Your name, your number.
                   </p>
-                  <h3 id="post-title">{audiences[0].title}</h3>
-                  <p id="post-body">{audiences[0].body}</p>
-                  <strong id="post-agency">Your Agency Name</strong>
                 </div>
                 <div class="post-foot">
                   <i aria-hidden="true" class="fa-solid fa-qrcode"></i>
-                  <strong>Scan to see care options</strong>
                   <span>
-                    Serving <b id="post-state">New Jersey</b>
+                    <strong id="post-agency">Your Agency Name</strong> · Scan
+                    to build your mail plan ·{" "}
+                    <a href={SITE.phoneHref}>{SITE.phone}</a>
                   </span>
                 </div>
               </article>
               <p class="panel">
-                <strong>Why this works:</strong>{" "}
-                <span id="post-why">{audiences[0].why}</span>
+                This is what lands in your service area. Type your agency name
+                above to see it on the card.
               </p>
             </div>
           </div>
@@ -400,19 +370,27 @@ const ads = ["Mail only", "Meta ads", "ChatGPT ads", "Meta and ChatGPT ads"];
               your own CRM and we’ll adjust the next drop with you.
             </p>
           </div>
+          <div class="actions">
+            <a class="btn" href="#plan">
+              Build my mail plan
+            </a>
+            <a class="btn outline" href={SITE.phoneHref}>
+              Call {SITE.phone}
+            </a>
+          </div>
         </section>
         <section id="compliance">
           <span class="tag">Consideration</span>
-          <h2>30-second mailer compliance check</h2>
+          <h2>Bill Medicare or Medicaid? Check your offer before it mails.</h2>
           <p class="intro">
-            Home health and hospice play by different rules than a plumber.
-            Answer two questions before anything goes to print.
+            Medicare and Medicaid agencies have strict limits on gifts and
+            freebies. Answer two questions to see if your card is clear.
           </p>
           <div class="panel">
             <div class="two">
               {[
-                "Do you bill Medicare or Medicaid for any services?",
-                "Will the mailer offer a gift, gift card, discount or free service?",
+                "Do you bill Medicare or Medicaid for any client?",
+                "Will your card offer anything free or discounted, like a gift card, free hours or a discount?",
               ].map((q, i) => (
                 <fieldset>
                   <legend>{q}</legend>

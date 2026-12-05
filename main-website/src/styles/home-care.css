@@ -409,6 +409,28 @@
   padding: 0.25rem;
   border-radius: 0.4rem;
 }
+.hc .post-foot a {
+  white-space: nowrap;
+  color: inherit;
+  font-weight: 700;
+}
+.hc .hero-side {
+  gap: 1rem;
+}
+.hc .hero-side > .btn {
+  width: 100%;
+}
+.hc .criteria {
+  margin: 0;
+  padding-left: 1.2rem;
+  list-style: disc;
+  display: grid;
+  gap: 0.45rem;
+  font-weight: 600;
+}
+.hc .choice .over {
+  color: #a3121b;
+}
 .hc .steps li > span {
   display: grid;
   place-items: center;

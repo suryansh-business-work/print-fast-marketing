@@ -1,4 +1,4 @@
-import { audiences, layers, states, types } from "../data/home-care";
+import { audiences, states, types } from "../data/home-care";
 
 const el = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -23,7 +23,7 @@ try {
 } catch {
   /* Storage is optional. */
 }
-const shared = ["intent", "type", "state", "aud", "layers", ...numbers].some(
+const shared = ["intent", "type", "state", "aud", ...numbers].some(
   (key) => query.has(key),
 );
 const initial = shared ? query : new URLSearchParams(saved);
@@ -50,11 +50,6 @@ for (const key of numbers) {
 if ([...ad.options].some((o) => o.value === initial.get("ads")))
   ad.value = initial.get("ads")!;
 const clinical = () => ["homehealth", "hospice"].includes(pick("type"));
-radios("layer")[2].checked = !clinical();
-if (initial.has("layers"))
-  radios("layer").forEach(
-    (r) => (r.checked = initial.get("layers")!.split(",").includes(r.value)),
-  );
 
 function planParams() {
   const p = new URLSearchParams({
@@ -63,10 +58,6 @@ function planParams() {
     aud: pick("aud"),
     state: select.value,
     ads: ad.value,
-    layers: radios("layer")
-      .filter((x) => x.checked)
-      .map((x) => x.value)
-      .join(","),
   });
   numbers.forEach((k) => p.set(k, input(k).value));
   return p;
@@ -142,31 +133,12 @@ function render() {
   const area = states[select.value as keyof typeof states];
   const agency = types[pick("type") as keyof typeof types];
   const a = audiences.find((a) => a.id === pick("aud"))!;
-  const active = radios("layer")
-    .filter((x) => x.checked)
-    .map((x) => layers[Number(x.value)][2]);
   const calc = calculation();
   text(
     "region",
     select.value === "NJ"
       ? "For home care owners from Bergen County to down the Shore"
       : "For home care agencies in " + area,
-  );
-  text(
-    "mix",
-    active.length
-      ? "Your targeting mix in " +
-          area +
-          " includes " +
-          new Intl.ListFormat("en").format(active) +
-          "."
-      : "Choose a layer to start your targeting mix in " + area + ".",
-  );
-  text(
-    "mix-tip",
-    clinical()
-      ? "Start with your service radius and referral network."
-      : "Best case for private duty: filter for ability to pay and include adult children nearby.",
   );
   text(
     "local-note",
@@ -176,11 +148,6 @@ function render() {
           area +
           ": choose the towns, ZIP codes or 55+ communities within your caregivers’ drive times.",
   );
-  text("post-tag", a.tag);
-  text("post-title", a.title);
-  text("post-body", a.body);
-  text("post-why", a.why);
-  text("post-state", area);
   text("post-agency", input("preview-name").value.trim() || "Your Agency Name");
   text("hours", input("h").value);
   for (const [id, num] of Object.entries({
@@ -200,7 +167,6 @@ function render() {
       "Agency type: " + agency,
       "State: " + area,
       "Audience: " + a.name,
-      "Targeting: " + active.length + " of 7 layers",
       "Households: " +
         (calc ? fmt.format(calc.households) : "Check calculator inputs"),
       "Postcards: " +
@@ -227,10 +193,7 @@ document.addEventListener("input", (e) => {
     target instanceof HTMLInputElement || target instanceof HTMLSelectElement
   ))
     return;
-  if (target.name === "type") {
-    radios("layer")[2].checked = !clinical();
-    personalize();
-  }
+  if (target.name === "type") personalize();
   if (target.name === "intent") {
     inferred = pick("intent");
     personalize();
@@ -240,19 +203,15 @@ document.addEventListener("input", (e) => {
       inferred === "ready" ? "#plan" : "#tools",
     );
   }
-  if (target.name === "layer") {
-    inferred = "compare";
-    nudge("Your targeting mix is updated.", "Run my numbers", "#tools");
-  }
   if (target.name.startsWith("check")) {
     const [billing, gift] = [pick("check0"), pick("check1")];
     text(
       "check-result",
       !billing || !gift
         ? "Answer both questions to complete the check."
-        : gift === "Yes"
-          ? "Have your compliance officer review the offer before printing. Consider an education-first version."
-          : "Keep the copy educational and confirm the final proof with your reviewer.",
+        : billing === "Yes" && gift === "Yes"
+          ? "Hold that offer. Gifts to Medicare and Medicaid patients are capped at $15 per item and $75 per year, and gift cards are never allowed. We’ll design an education-first card instead."
+          : "You’re clear to go. Have your compliance officer sign off on the final proof.",
     );
     if (clinical())
       nudge(
@@ -361,9 +320,6 @@ form.addEventListener("submit", async (e) => {
     agency_type: pick("type"),
     state: select.value,
     audience: pick("aud"),
-    targeting_layers: radios("layer")
-      .filter((r) => r.checked)
-      .map((r) => layers[Number(r.value)][0]),
     households: calc.households,
     postcards: calc.postcards,
     intent_picked: pick("intent"),
