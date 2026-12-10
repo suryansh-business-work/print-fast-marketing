@@ -48,8 +48,8 @@ import { mainHref } from '@config/sites';
   </header>
 
   <p class="mt-2 text-xs text-ink-600 dark:text-ink-300 leading-relaxed">
-    We use cookies to improve your experience and analyse site traffic.
-    Read our <a href={mainHref('/contact-us/')} class="text-brand-700 dark:text-brand-400 underline underline-offset-2 hover:text-brand-800">privacy policy</a>.
+    With your permission, we use Google Analytics to measure site traffic and the OpenAI Pixel to measure ad performance.
+    Read our <a href={mainHref('/privacy-policy/')} class="text-brand-700 dark:text-brand-400 underline underline-offset-2 hover:text-brand-800">privacy policy</a>.
   </p>
 
   <!-- Actions -->
@@ -109,7 +109,7 @@ import { mainHref } from '@config/sites';
             <i class="fa-solid fa-chart-line w-3.5 text-ink-700 dark:text-ink-200" aria-hidden="true"></i>
             Analytics
           </span>
-          <input type="checkbox" data-cookie-cat="analytics" class="sr-only peer" checked />
+          <input type="checkbox" data-cookie-cat="analytics" class="sr-only peer" />
           <span class="relative h-5 w-9 flex-shrink-0 rounded-full bg-ink-300 dark:bg-ink-700 peer-checked:bg-brand-600 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-400 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-all peer-checked:after:translate-x-4"></span>
         </label>
       </li>
@@ -189,6 +189,10 @@ import { mainHref } from '@config/sites';
           ts: Date.now()
         }));
       } catch (_) { /* ignore */ }
+      if (!categories.marketing && !categories.analytics) {
+        try { sessionStorage.removeItem('pf-campaign-session'); } catch (_) {}
+      }
+      window.dispatchEvent(new CustomEvent('pf-cookie-change', { detail: categories }));
       closeDrawer();
     }
 

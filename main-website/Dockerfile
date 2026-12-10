@@ -19,6 +19,7 @@ RUN pnpm install --frozen-lockfile --filter @print-fast/main-website...
 COPY . .
 
 # Cross-site origins are baked in at build time (they end up inside hrefs).
+ARG PUBLIC_GA4_MEASUREMENT_ID
 ARG PUBLIC_MAIN_SITE_URL
 ARG PUBLIC_SHOP_SITE_URL
 ARG PUBLIC_ROAS_APP_URL

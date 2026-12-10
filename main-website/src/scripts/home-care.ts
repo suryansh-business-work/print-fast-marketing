@@ -341,6 +341,7 @@ form.addEventListener("submit", async (event) => {
       pageUrl: location.href,
       gclid: params.get("gclid") ?? undefined,
     });
+    window.dispatchEvent(new Event("pf-campaign-lead"));
     form.reset();
     finish();
   } catch {

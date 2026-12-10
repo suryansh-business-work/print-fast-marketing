@@ -1,6 +1,8 @@
 ---
 import "@styles/global.css";
 import "../../styles/home-care.css";
+import CookieConsent from "@components/CookieConsent.astro";
+import CampaignMeasurement from "@components/CampaignMeasurement.astro";
 import SEO from "@components/SEO.astro";
 import { SITE } from "@data/site";
 // The services options come straight from the Zoho form the quote posts to,
@@ -50,6 +52,7 @@ const PATTERNS = {
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
     />
+    <CampaignMeasurement />
     <SEO
       title="Home Care Marketing: Direct Mail Postcards & Social Media | PrintFast"
       appendSiteName={false}
@@ -614,6 +617,7 @@ const PATTERNS = {
         </div>
       </div>
     </footer>
+    <CookieConsent />
     <script src="../../scripts/home-care.ts"></script>
   </body>
 </html>

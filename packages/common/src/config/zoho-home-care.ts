@@ -2,9 +2,7 @@
 // Zoho Forms wiring for the quote form on the home care landing page
 // (/lp/home-care/).
 //
-// Same transport as `zoho-contact.ts`, so read its header first: the browser
-// posts straight at the published form's `htmlRecords/submit` endpoint, cannot
-// read Zoho's reply, and a rejected record looks exactly like a stored one.
+// The marketing API verifies Zoho acceptance before confirming a lead.
 // The target is the form "Lead form (Homecare landing page - Dec 2026)". Field
 // names, option text and mandatory fields below come from that form's exported
 // HTML (2026-12-10). Unlike the other two forms they have NOT yet been checked
@@ -29,12 +27,7 @@
 
 import { appendZohoPhone } from './zoho-contact';
 
-const env = (import.meta.env ?? {}) as Record<string, string | undefined>;
-
-/** `.../formperma/<key>/htmlRecords/submit`: override per environment. */
-export const ZOHO_HOME_CARE_FORM_ACTION =
-  env.PUBLIC_ZOHO_HOME_CARE_FORM_URL ||
-  'https://forms.zohopublic.com/printfastllc/form/LeadformHomecarelandingpageDec2026/formperma/_l1Z7Aw1tPoPW_d98qKat2BPzhrLfSI0FB1uZmE95GE/htmlRecords/submit';
+import { submitCampaignForm } from './campaign-form';
 
 /** "What service(s) are you interested in?", spelled exactly as Zoho stores it. */
 export const ZOHO_HOME_CARE_SERVICES = [
@@ -135,16 +128,6 @@ export const buildHomeCareFormData = (input: HomeCareQuoteInput): FormData => {
   return data;
 };
 
-/**
- * Sends one quote request to Zoho without leaving the page. `no-cors` for the
- * reason given on `submitContactToZoho`: resolves once the request is sent,
- * throws only when it could not be sent at all.
- */
 export const submitHomeCareQuoteToZoho = async (input: HomeCareQuoteInput): Promise<void> => {
-  await fetch(ZOHO_HOME_CARE_FORM_ACTION, {
-    method: 'POST',
-    mode: 'no-cors',
-    credentials: 'omit',
-    body: buildHomeCareFormData(input),
-  });
+  await submitCampaignForm('home-care', buildHomeCareFormData(input));
 };

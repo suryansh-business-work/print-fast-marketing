@@ -1,4 +1,5 @@
 ---
+import CampaignMeasurement from '@components/CampaignMeasurement.astro';
 import LandingLayout from '@layouts/LandingLayout.astro';
 import { SITE } from '@data/site';
 import { mainHref } from '@config/sites';
@@ -452,6 +453,7 @@ const year = new Date().getFullYear();
   ]}
   faqs={faqs.map(({ question, answer }) => ({ question, answer }))}
 >
+  <CampaignMeasurement slot="head" />
   <Fragment slot="header">
     <!-- Urgency bar -->
     <div class="bg-ink-900">
@@ -1552,6 +1554,7 @@ const year = new Date().getFullYear();
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
 
+    if (submitButton.disabled) return;
     if (!stepOne.hidden) {
       if (stepIsValid(stepOne)) showStep(2);
       return;
@@ -1582,6 +1585,7 @@ const year = new Date().getFullYear();
         pageUrl: window.location.href,
         gclid: new URLSearchParams(window.location.search).get('gclid') ?? undefined,
       });
+      window.dispatchEvent(new Event('pf-campaign-lead'));
       form.reset();
       finish();
     } catch {

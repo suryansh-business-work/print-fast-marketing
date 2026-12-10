@@ -119,6 +119,19 @@ The `PUBLIC_*_URL` origins already default to production and only need
 overriding for local cross-site testing. In CI these come from
 `deploy/apps.json` and GitHub Actions secrets, not from `.env`.
 
+## Landing-page campaign measurement
+
+The two campaign forms use the ROAS API to verify Zoho acceptance. Deploy the API with the marketing site. The OpenAI web data source is **PrintFast Website | Lead Conversions DM + DG**, pixel ID `GffUci8Wt5Hyh5ZqxniCK1`. Marketing consent enables `page_viewed` and `lead_created`. Analytics consent enables GA4 `page_view` and `generate_lead`.
+
+Set `PUBLIC_GA4_MEASUREMENT_ID` to the GA4 web stream ID in the root `.env` for local builds. Production builds read the GitHub Actions repository secret of the same name, with the repository variable as a fallback. In GA4, mark `generate_lead` as a key event and register event-scoped custom dimensions for `ad_group_id` and `ad_id` to report on those parameters.
+
+Campaign destination templates:
+
+```text
+https://print-fast.com/lp/home-care/?utm_source=chatgpt_ads&utm_medium=paid&utm_campaign={campaign_id}&utm_content={ad_id}&utm_id={campaign_id}&ad_group_id={ad_group_id}
+https://print-fast.com/lp/direct-mail-social-media-marketing/?utm_source=chatgpt_ads&utm_medium=paid&utm_campaign={campaign_id}&utm_content={ad_id}&utm_id={campaign_id}&ad_group_id={ad_group_id}
+```
+
 ## Deploying
 
 Push to `main`. See [deploy/README.md](deploy/README.md) for the manifest,

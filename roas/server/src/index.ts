@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import path from 'path';
 
 import config from './config/config';
+import campaignForms from './features/campaign-forms';
 import connectDatabase from './config/database';
 import { errorMiddleware } from './middleware/error.middleware';
 import logger from './utils/logger';
@@ -27,6 +28,7 @@ const app = express();
 
 // Security middleware
 app.use(helmet());
+app.use('/api/v1/campaign-forms', campaignForms);
 app.use(
   cors({
     origin: config.corsOrigin,

@@ -1,0 +1,93 @@
+---
+const gaId = import.meta.env.PUBLIC_GA4_MEASUREMENT_ID || '';
+---
+<script define:vars={{ gaId }}>
+(() => {
+  const consentKey = 'pf-cookie-consent-v1';
+  const campaignKey = 'pf-campaign-session';
+  const fields = {
+    utm_source: 'campaign_source', utm_medium: 'campaign_medium', utm_campaign: 'campaign_name',
+    utm_content: 'campaign_content', utm_id: 'campaign_id', ad_group_id: 'ad_group_id'
+  };
+  let analytics = false, marketing = false;
+  let pixelStarted = false, googleStarted = false, pixelViewed = false, googleViewed = false;
+  let campaign = {};
+  function readConsent() {
+    try { return JSON.parse(localStorage.getItem(consentKey))?.categories || {}; }
+    catch { return {}; }
+  }
+  function loadScript(src) {
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = src;
+    document.head.append(script);
+  }
+  function updateCampaign() {
+    if (!analytics && !marketing) {
+      campaign = {};
+      try { sessionStorage.removeItem(campaignKey); } catch {}
+      return;
+    }
+    const query = new URLSearchParams(location.search);
+    const incoming = Object.fromEntries(Object.keys(fields).filter(key => query.get(key)).map(key => [key, query.get(key)]));
+    try {
+      if (Object.keys(incoming).length) sessionStorage.setItem(campaignKey, JSON.stringify(incoming));
+      campaign = JSON.parse(sessionStorage.getItem(campaignKey)) || {};
+    } catch { campaign = incoming; }
+  }
+  function googleParams() {
+    const params = { send_to: gaId };
+    for (const [key, name] of Object.entries(fields)) if (campaign[key]) params[name] = campaign[key];
+    if (campaign.utm_content) params.ad_id = campaign.utm_content;
+    return params;
+  }
+  function applyConsent(prefs) {
+    analytics = prefs.analytics === true;
+    marketing = prefs.marketing === true;
+    updateCampaign();
+    if (marketing && !pixelStarted) {
+      if (!window.oaiq) {
+        const queue = function () { queue.q.push(arguments); };
+        queue.q = [];
+        window.oaiq = queue;
+        loadScript('https://bzrcdn.openai.com/sdk/oaiq.min.js');
+      }
+      window.oaiq('consent', true);
+      window.oaiq('init', { pixelId: 'GffUci8Wt5Hyh5ZqxniCK1' });
+      pixelStarted = true;
+    } else if (pixelStarted) window.oaiq('consent', marketing);
+    if (marketing && !pixelViewed) {
+      window.oaiq('measure', 'page_viewed', { type: 'contents' });
+      pixelViewed = true;
+    }
+
+    if (!/^G-[A-Z0-9]+$/.test(gaId)) return;
+    window['ga-disable-' + gaId] = !analytics;
+    const consent = { analytics_storage: analytics ? 'granted' : 'denied',
+      ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
+    if (analytics && !googleStarted) {
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
+      window.gtag('consent', 'default', consent);
+      window.gtag('js', new Date());
+      window.gtag('config', gaId, { ...googleParams(), send_page_view: false });
+      loadScript('https://www.googletagmanager.com/gtag/js?id=' + gaId);
+      googleStarted = true;
+    } else if (googleStarted) window.gtag('consent', 'update', consent);
+    if (analytics && !googleViewed) {
+      window.gtag('event', 'page_view', googleParams());
+      googleViewed = true;
+    }
+  }
+  window.addEventListener('pf-cookie-change', e => applyConsent(e.detail));
+  window.addEventListener('storage', e => {
+    if (!e.key || e.key === consentKey) applyConsent(readConsent());
+  });
+  window.addEventListener('pageshow', e => { if (e.persisted) applyConsent(readConsent()); });
+  window.addEventListener('pf-campaign-lead', () => {
+    if (marketing) window.oaiq('measure', 'lead_created', { type: 'customer_action' });
+    if (analytics && googleStarted) window.gtag('event', 'generate_lead', googleParams());
+  });
+  applyConsent(readConsent());
+})();
+</script>

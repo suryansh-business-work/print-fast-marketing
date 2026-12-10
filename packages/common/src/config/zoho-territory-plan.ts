@@ -2,9 +2,7 @@
 // Zoho Forms wiring for the Territory Plan form on the direct mail + social
 // media landing page (/lp/direct-mail-social-media-marketing/).
 //
-// Same transport as `zoho-contact.ts`, so read its header first: the browser
-// posts straight at the published form's `htmlRecords/submit` endpoint, cannot
-// read Zoho's reply, and a rejected record looks exactly like a stored one.
+// The marketing API verifies Zoho acceptance before confirming a lead.
 // The target here is the form "PF Landing Page (Oct 2026 - New site)". Every
 // field name and option value below was checked on 2026-10-28 with the 409
 // probe described in `zoho-contact.ts`, and cross-checked against the form's
@@ -23,12 +21,7 @@
 
 import { appendZohoPhone, splitPhone } from './zoho-contact';
 
-const env = (import.meta.env ?? {}) as Record<string, string | undefined>;
-
-/** `.../formperma/<key>/htmlRecords/submit` — override per environment. */
-export const ZOHO_TERRITORY_PLAN_FORM_ACTION =
-  env.PUBLIC_ZOHO_TERRITORY_PLAN_FORM_URL ||
-  'https://forms.zohopublic.com/printfastllc/form/PFLandingPageOct2026Newsite/formperma/nnPubVO5Ur1tDN4b2lBs5M5sjqvJfI60En9Ug2i0w8g/htmlRecords/submit';
+import { submitCampaignForm } from './campaign-form';
 
 /** The option lists, spelled exactly as Zoho stores them. The page renders these verbatim. */
 export const ZOHO_TRADES = [
@@ -122,16 +115,6 @@ export const buildTerritoryPlanFormData = (input: TerritoryPlanInput): FormData 
   return data;
 };
 
-/**
- * Sends one request to Zoho without leaving the page. `no-cors` for the reason
- * given on `submitContactToZoho`: resolves once the request is sent, throws
- * only when it could not be sent at all.
- */
 export const submitTerritoryPlanToZoho = async (input: TerritoryPlanInput): Promise<void> => {
-  await fetch(ZOHO_TERRITORY_PLAN_FORM_ACTION, {
-    method: 'POST',
-    mode: 'no-cors',
-    credentials: 'omit',
-    body: buildTerritoryPlanFormData(input),
-  });
+  await submitCampaignForm('territory-plan', buildTerritoryPlanFormData(input));
 };
