@@ -1,374 +1,353 @@
-import { audiences, states, types } from "../data/home-care";
+import { submitHomeCareQuoteToZoho } from "@config/zoho-home-care";
 
-const el = <T extends HTMLElement = HTMLElement>(id: string) =>
-  document.getElementById(id) as T;
-const input = (id: string) => el<HTMLInputElement>(id);
-const radios = (name: string) => [
-  ...document.querySelectorAll<HTMLInputElement>('input[name="' + name + '"]'),
+const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) =>
+  root.querySelector<T>(sel)!;
+const $$ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) => [
+  ...root.querySelectorAll<T>(sel),
 ];
-const pick = (name: string) => radios(name).find((r) => r.checked)?.value || "";
-const select = el<HTMLSelectElement>("state");
-const form = el<HTMLFormElement>("quote");
-const ad = form.elements.namedItem("digital_addon") as HTMLSelectElement;
-const query = new URLSearchParams(location.search);
-const numbers = ["h", "avg", "r", "cl", "rs", "adm"];
-const endpoint = import.meta.env.PUBLIC_HOME_CARE_QUOTE_ENDPOINT;
-const fmt = new Intl.NumberFormat("en-US");
-let visits = 1,
-  saved = "";
-try {
-  visits = (Number(localStorage.getItem("pf_hc_visits")) || 0) + 1;
-  localStorage.setItem("pf_hc_visits", String(visits));
-  saved = localStorage.getItem("pf_hc_plan") || "";
-} catch {
-  /* Storage is optional. */
-}
-const shared = ["intent", "type", "state", "aud", ...numbers].some(
-  (key) => query.has(key),
-);
-const initial = shared ? query : new URLSearchParams(saved);
-function setRadio(name: string, value: string | null) {
-  const item = radios(name).find((x) => x.value === value);
-  if (item) item.checked = true;
-}
-setRadio(
-  "intent",
-  query.get("intent") || (saved && !shared ? "compare" : "explore"),
-);
-setRadio("type", initial.get("type"));
-setRadio("aud", initial.get("aud"));
-if (Object.hasOwn(states, initial.get("state") || ""))
-  select.value = initial.get("state")!;
-for (const key of numbers) {
-  const field = input(key),
-    val = initial.get(key);
-  if (val !== null) {
-    field.value = val;
-    if (!field.validity.valid) field.value = field.defaultValue;
-  }
-}
-if ([...ad.options].some((o) => o.value === initial.get("ads")))
-  ad.value = initial.get("ads")!;
-const clinical = () => ["homehealth", "hospice"].includes(pick("type"));
+const checked = (name: string) =>
+  $$<HTMLInputElement>(`input[name="${name}"]:checked`).map((i) => i.value);
+const value = (id: string) => ($<HTMLInputElement>("#" + id)?.value ?? "").trim();
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
-function planParams() {
-  const p = new URLSearchParams({
-    intent: pick("intent"),
-    type: pick("type"),
-    aud: pick("aud"),
-    state: select.value,
-    ads: ad.value,
-  });
-  numbers.forEach((k) => p.set(k, input(k).value));
-  return p;
+// --- Mobile menu --------------------------------------------------------------
+// A disclosure: the button shows and hides the panel. Escape or a tap outside
+// closes it, as does choosing a link, and widening past the mobile breakpoint.
+const menu = $("[data-menu]");
+const menuToggle = $<HTMLButtonElement>("[data-menu-toggle]");
+const desktop = matchMedia("(min-width: 961px)");
+function setMenu(open: boolean, returnFocus = false) {
+  menu.classList.toggle("open", open);
+  menuToggle.setAttribute("aria-expanded", String(open));
+  menuToggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+  if (!open && returnFocus) menuToggle.focus();
 }
-function persist() {
-  try {
-    localStorage.setItem("pf_hc_plan", planParams().toString());
-  } catch {
-    /* Private browsing. */
-  }
-}
-function calculation() {
-  const keys = clinical() ? ["adm", "cl", "rs"] : ["h", "avg", "cl", "rs", "r"];
-  if (keys.some((k) => !input(k).validity.valid)) return null;
-  const n = (k: string) => input(k).valueAsNumber;
-  const clients = clinical() ? n("adm") : Math.ceil(n("h") / n("avg"));
-  const inquiries = Math.ceil((clients * 100) / n("cl"));
-  const households = Math.ceil((inquiries * 100) / n("rs"));
-  return {
-    clients,
-    inquiries,
-    households,
-    postcards: households * 3,
-    revenue: n("h") * n("r") * 52,
-  };
-}
-const text = (id: string, v: string) => {
-  el(id).textContent = v;
-};
-function nudge(message: string, label: string, href: string) {
-  text("nudge", message);
-  text("shortcut", label);
-  el<HTMLAnchorElement>("shortcut").href = href;
-}
-const sectionOrder: Record<string, string[]> = {
-  explore: ["why", "targeting", "tools", "loop", "compliance", "plan", "faq"],
-  compare: ["tools", "targeting", "compliance", "loop", "why", "plan", "faq"],
-  ready: ["plan", "tools", "targeting", "compliance", "loop", "why", "faq"],
-};
-let inferred = pick("intent"),
-  interacted = false;
-function personalize() {
-  const intent = pick("intent");
-  sectionOrder[intent].forEach((id) => el("sections").append(el(id)));
-  text(
-    "headline",
-    intent === "ready"
-      ? "Put your home care mail plan in motion."
-      : intent === "compare"
-        ? "Find the right households for your next home care mailing."
-        : "The families who need you still check the mailbox. Let’s put your agency in it.",
-  );
-  const subtitles: Record<string, string> = {
-    privateduty:
-      "Fill private-pay hours with households that can actually afford care, and the adult kids who make the call.",
-    homehealth:
-      "Introduce your home health agency to local families and the referral partners who coordinate care.",
-    hospice:
-      "Help families and referral partners find clear, compassionate information about hospice care.",
-    startup:
-      "Introduce your new agency to families and referral partners in the neighborhoods you can serve.",
-  };
-  text("subhead", subtitles[pick("type")]);
-  el<HTMLAnchorElement>("hero-action").href =
-    intent === "ready" ? "#plan" : "#tools";
-  text("hero-action", intent === "ready" ? "Build my plan" : "Run my numbers");
-  for (const k of ["h", "avg", "r"])
-    input(k).closest("label")!.hidden = clinical();
-  input("adm").closest("label")!.hidden = !clinical();
-  el("rev").parentElement!.hidden = clinical();
-}
-function render() {
-  const area = states[select.value as keyof typeof states];
-  const agency = types[pick("type") as keyof typeof types];
-  const a = audiences.find((a) => a.id === pick("aud"))!;
-  const calc = calculation();
-  text(
-    "region",
-    select.value === "NJ"
-      ? "For home care owners from Bergen County to down the Shore"
-      : "For home care agencies in " + area,
-  );
-  text(
-    "local-note",
-    select.value === "NJ"
-      ? "In New Jersey: Ocean County is home to active adult communities from Toms River to Manchester and Lakewood. Monroe Township in Middlesex County is another."
-      : "In " +
-          area +
-          ": choose the towns, ZIP codes or 55+ communities within your caregivers’ drive times.",
-  );
-  text("post-agency", input("preview-name").value.trim() || "Your Agency Name");
-  text("hours", input("h").value);
-  for (const [id, num] of Object.entries({
-    homes: calc?.households,
-    clients: calc?.clients,
-    inq: calc?.inquiries,
-    cards: calc?.postcards,
-    rev: calc?.revenue,
-  })) {
-    text(
-      id,
-      num === undefined ? "—" : (id === "rev" ? "$" : "") + fmt.format(num),
-    );
-  }
-  el("summary").replaceChildren(
-    ...[
-      "Agency type: " + agency,
-      "State: " + area,
-      "Audience: " + a.name,
-      "Households: " +
-        (calc ? fmt.format(calc.households) : "Check calculator inputs"),
-      "Postcards: " +
-        (calc ? fmt.format(calc.postcards) + " across 3 drops" : "Pending"),
-      "Ads: " + ad.value,
-    ].map((line) => {
-      const li = document.createElement("li");
-      li.textContent = line;
-      return li;
-    }),
-  );
-}
-personalize();
-render();
-if (!shared && visits > 1 && saved)
-  nudge(
-    "Welcome back. Your saved mail plan is ready.",
-    "Review my plan",
-    "#tools",
-  );
-document.addEventListener("input", (e) => {
-  const target = e.target;
-  if (!(
-    target instanceof HTMLInputElement || target instanceof HTMLSelectElement
-  ))
-    return;
-  if (target.name === "type") personalize();
-  if (target.name === "intent") {
-    inferred = pick("intent");
-    personalize();
-    nudge(
-      "Continue building your mail plan.",
-      inferred === "ready" ? "Build my plan" : "Run my numbers",
-      inferred === "ready" ? "#plan" : "#tools",
-    );
-  }
-  if (target.name.startsWith("check")) {
-    const [billing, gift] = [pick("check0"), pick("check1")];
-    text(
-      "check-result",
-      !billing || !gift
-        ? "Answer both questions to complete the check."
-        : billing === "Yes" && gift === "Yes"
-          ? "Hold that offer. Gifts to Medicare and Medicaid patients are capped at $15 per item and $75 per year, and gift cards are never allowed. We’ll design an education-first card instead."
-          : "You’re clear to go. Have your compliance officer sign off on the final proof.",
-    );
-    if (clinical())
-      nudge(
-        "Request education-first copy for your agency.",
-        "Build my plan",
-        "#plan",
-      );
-  }
-  if (target.id === "preview-name")
-    (form.elements.namedItem("agency_name") as HTMLInputElement).value =
-      target.value;
-  if (target.name === "agency_name") input("preview-name").value = target.value;
-  if (numbers.includes(target.id) || target.name === "aud") {
-    inferred = "compare";
-    const c = calculation();
-    nudge(
-      c
-        ? fmt.format(c.households) + " households in your plan."
-        : "Check your calculator inputs.",
-      c ? "Build my plan" : "Run my numbers",
-      c ? "#plan" : "#tools",
-    );
-  }
-  interacted = true;
-  render();
-  if (calculation()) persist();
+menuToggle.addEventListener("click", () => setMenu(!menu.classList.contains("open")));
+menu.addEventListener("click", (e) => {
+  if ((e.target as HTMLElement).closest("a")) setMenu(false);
 });
-function ready() {
-  inferred = "ready";
-  interacted = true;
-  nudge(
-    "One step left. Add your service area to request a proof.",
-    "Finish my plan",
-    "#plan",
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && menu.classList.contains("open")) setMenu(false, true);
+});
+document.addEventListener("click", (e) => {
+  const t = e.target as Node;
+  if (menu.classList.contains("open") && !menu.contains(t) && !menuToggle.contains(t)) setMenu(false);
+});
+desktop.addEventListener("change", () => setMenu(false));
+
+// --- Selections carry into the quote ----------------------------------------
+// Everything picked on the page is summarised in the quote form's
+// "Agency services / goals / audiences" box, which the visitor can review and
+// edit. Once they type in it, it is theirs and is no longer rewritten.
+const form = $<HTMLFormElement>("#quote-form");
+const summaryBox = $<HTMLTextAreaElement>("#q-selections");
+const quoteTerritory = $<HTMLInputElement>("#q-territory");
+let summaryEdited = false;
+let territoryEdited = false;
+
+function summary() {
+  const lines: string[] = [];
+  const add = (label: string, items: string[] | string) => {
+    const text = Array.isArray(items) ? items.join("; ") : items;
+    if (text) lines.push(`${label}: ${text}`);
+  };
+  add("Services provided", checked("agencyService"));
+  add("Goals", checked("goal"));
+  add("Audiences", checked("audience"));
+  add("Communities", value("target-communities"));
+  add("Used direct mail before", checked("usedMail"));
+  add("Mailed in", value("mail-where"));
+  add("What and how often", value("mail-what"));
+  add("Results", value("mail-results"));
+  add("Biggest challenges", checked("challenge"));
+  add("What worked well", value("worked-well"));
+  return lines.join("\n");
+}
+
+function syncSelections() {
+  if (!summaryEdited) summaryBox.value = summary();
+  if (!territoryEdited) quoteTerritory.value = value("target-territory");
+}
+document.addEventListener("input", (e) => {
+  const t = e.target as HTMLElement;
+  if (t.hasAttribute("data-select")) syncSelections();
+});
+document.addEventListener("change", (e) => {
+  const t = e.target as HTMLElement;
+  if (t.hasAttribute("data-select")) syncSelections();
+});
+summaryBox.addEventListener("input", () => (summaryEdited = summaryBox.value.trim() !== ""));
+quoteTerritory.addEventListener("input", () => (territoryEdited = quoteTerritory.value.trim() !== ""));
+syncSelections();
+
+// Every quote CTA puts the cursor in the first field once the scroll lands.
+$$('[data-quote-link]').forEach((a) =>
+  a.addEventListener("click", () => {
+    if (form.hidden) return;
+    setTimeout(() => $<HTMLInputElement>("#q-name").focus({ preventScroll: true }), 500);
+  }),
+);
+
+// --- Sample postcards carousel ----------------------------------------------
+// A scroll-snap track, so it swipes natively. It advances one card every few
+// seconds, wraps at the end, and stops while hovered, focused, off screen or
+// paused, and entirely for visitors who prefer reduced motion.
+const carousel = $("[data-carousel]");
+const track = $("[data-carousel-track]");
+const toggle = $<HTMLButtonElement>("[data-carousel-toggle]");
+const INTERVAL = 3500;
+let paused = reducedMotion.matches;
+let hovered = false;
+let focused = false;
+let visible = true;
+let timer = 0;
+
+const step = () => {
+  const slide = track.querySelector<HTMLElement>(".slide");
+  if (!slide) return 0;
+  const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+  return slide.offsetWidth + gap;
+};
+const atEnd = () => track.scrollLeft + track.clientWidth >= track.scrollWidth - 4;
+const move = (dir: 1 | -1) => {
+  const behavior: ScrollBehavior = reducedMotion.matches ? "auto" : "smooth";
+  if (dir === 1 && atEnd()) track.scrollTo({ left: 0, behavior });
+  else if (dir === -1 && track.scrollLeft <= 4) track.scrollTo({ left: track.scrollWidth, behavior });
+  else track.scrollBy({ left: dir * step(), behavior });
+};
+const schedule = () => {
+  clearInterval(timer);
+  if (!paused && !hovered && !focused && visible) timer = window.setInterval(() => move(1), INTERVAL);
+};
+const renderToggle = () => {
+  toggle.setAttribute("aria-label", paused ? "Play the slideshow" : "Pause the slideshow");
+  $("[data-toggle-icon]", toggle).textContent = paused ? "▶" : "❚❚";
+};
+
+$("[data-carousel-next]").addEventListener("click", () => {
+  move(1);
+  schedule();
+});
+$("[data-carousel-prev]").addEventListener("click", () => {
+  move(-1);
+  schedule();
+});
+toggle.addEventListener("click", () => {
+  paused = !paused;
+  renderToggle();
+  schedule();
+});
+// With the track focused, the arrow keys move one card at a time.
+track.addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+  e.preventDefault();
+  move(e.key === "ArrowRight" ? 1 : -1);
+});
+carousel.addEventListener("pointerenter", () => ((hovered = true), schedule()));
+carousel.addEventListener("pointerleave", () => ((hovered = false), schedule()));
+carousel.addEventListener("focusin", () => ((focused = true), schedule()));
+carousel.addEventListener("focusout", () => ((focused = false), schedule()));
+// A swipe or drag counts as taking over: stop the clock for this visit.
+track.addEventListener("touchstart", () => ((paused = true), renderToggle(), schedule()), { passive: true });
+new IntersectionObserver(([entry]) => {
+  visible = entry.isIntersecting;
+  schedule();
+}).observe(carousel);
+document.addEventListener("visibilitychange", () => {
+  visible = document.visibilityState === "visible";
+  schedule();
+});
+renderToggle();
+schedule();
+
+// --- Quote form validation ---------------------------------------------------
+// Inline messages per field, shown once a field is left or the form is sent.
+// The rules mirror what Zoho enforces, so a request that passes here is one
+// Zoho will store rather than silently refuse.
+type Field = HTMLInputElement | HTMLTextAreaElement;
+const touched = new Set<string>();
+const servicesGroup = $<HTMLFieldSetElement>('[data-group="services"]');
+const serviceBoxes = $$<HTMLInputElement>('input[name="services"]', form);
+
+const phoneDigits = (raw: string) => {
+  const d = raw.replace(/\D/g, "");
+  return d.length === 11 && d.startsWith("1") ? d.slice(1) : d;
+};
+const todayIso = () => {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+};
+const startInput = $<HTMLInputElement>("#q-start");
+startInput.min = todayIso();
+
+const rules: Record<string, (v: string, el: Field) => string> = {
+  fullName: (v) =>
+    !v ? "Enter your full name." : v.length < 2 || !/\p{L}/u.test(v) ? "Enter a valid name." : "",
+  agency: (v) => (!v ? "Enter your agency name." : v.length < 2 ? "Enter a valid agency name." : ""),
+  email: (v, el) =>
+    !v
+      ? "Enter your business email."
+      : el.validity.typeMismatch || el.validity.patternMismatch
+        ? "Enter an email like name@agency.com."
+        : "",
+  phone: (v) => {
+    if (!v) return "Enter your phone number.";
+    const d = phoneDigits(v);
+    return d.length !== 10 || /^[01]/.test(d) ? "Enter a 10-digit US phone number, like 732-555-0100." : "";
+  },
+  territory: (v) => (!v ? "Enter the towns, ZIP codes or counties you serve." : v.length < 2 ? "Enter a valid service territory." : ""),
+  budget: (v, el) => {
+    if (!v) return "";
+    if (el.validity.patternMismatch) return "Enter a whole dollar amount, like 5,000.";
+    return Number(v.replace(/\D/g, "")) < 1 ? "Enter an amount greater than zero." : "";
+  },
+  startDate: (v, el) => {
+    if (!v) return el.validity.badInput ? "Enter a complete date." : "";
+    if (v < todayIso()) return "Choose today or a later date.";
+    const max = new Date();
+    max.setFullYear(max.getFullYear() + 2);
+    return new Date(v) > max ? "Choose a date within the next two years." : "";
+  },
+  selections: (v) => (v.length > 5000 ? "Keep this under 5,000 characters." : ""),
+  additionalInfo: (v) => (v.length > 5000 ? "Keep this under 5,000 characters." : ""),
+};
+
+function setError(id: string, host: HTMLElement, message: string, controls: Field[]) {
+  const err = $<HTMLElement>("#" + id);
+  err.textContent = message;
+  err.hidden = !message;
+  host.classList.toggle("invalid", !!message);
+  controls.forEach((c) => c.setAttribute("aria-invalid", String(!!message)));
+}
+
+function validateField(el: Field): string {
+  const v = el.value.trim();
+  const message = rules[el.name]?.(v, el) ?? "";
+  setError(el.id + "-err", el.closest<HTMLElement>("[data-field]")!, message, [el]);
+  return message;
+}
+function validateServices(): string {
+  const message = serviceBoxes.some((b) => b.checked) ? "" : "Select at least one service.";
+  setError("q-services-err", servicesGroup, message, serviceBoxes);
+  return message;
+}
+function validateConsent(): string {
+  const box = $<HTMLInputElement>("#q-consent");
+  const message = box.checked ? "" : "Please accept the Terms and Conditions to continue.";
+  setError("q-consent-err", box.closest<HTMLElement>("[data-field]")!, message, [box]);
+  return message;
+}
+
+const textFields = $$<Field>("input[name]:not([type=checkbox]):not([type=radio]), textarea[name]", form).filter(
+  (el) => el.name in rules,
+);
+textFields.forEach((el) => {
+  el.addEventListener("blur", () => {
+    el.value = el.value.trim();
+    touched.add(el.name);
+    validateField(el);
+  });
+  // After the first complaint, re-check as they type so the message clears.
+  el.addEventListener("input", () => {
+    if (touched.has(el.name)) validateField(el);
+  });
+});
+serviceBoxes.forEach((b) => b.addEventListener("change", () => touched.has("services") && validateServices()));
+$("#q-consent").addEventListener("change", () => touched.has("consent") && validateConsent());
+
+function validateAll() {
+  const problems: { el: HTMLElement; message: string }[] = [];
+  for (const el of textFields) {
+    el.value = el.value.trim();
+    touched.add(el.name);
+    const message = validateField(el);
+    if (message) problems.push({ el, message });
+  }
+  touched.add("services");
+  const services = validateServices();
+  if (services) problems.push({ el: serviceBoxes[0], message: services });
+  touched.add("consent");
+  const consent = validateConsent();
+  if (consent) problems.push({ el: $("#q-consent"), message: consent });
+  // Field order on the page, so the summary reads top to bottom.
+  return problems.sort((a, b) =>
+    a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
   );
 }
-form.addEventListener("focusin", ready);
-document
-  .querySelectorAll('a[href="#plan"]')
-  .forEach((a) => a.addEventListener("click", ready));
-window.addEventListener(
-  "scroll",
-  () => {
-    if (
-      !interacted &&
-      window.scrollY >
-        (document.documentElement.scrollHeight - innerHeight) * 0.35
-    ) {
-      nudge(
-        "Estimate your mailing volume in 60 seconds.",
-        "Run my numbers",
-        "#tools",
-      );
-      interacted = true;
-    }
-  },
-  { passive: true },
-);
-async function copy(status: string) {
-  const url = new URL(location.pathname, location.origin);
-  url.search = planParams().toString();
-  try {
-    await navigator.clipboard.writeText(url.href);
-    text(status, "Plan link copied.");
-  } catch {
-    const field = document.createElement("input");
-    field.readOnly = true;
-    field.setAttribute("aria-label", "Your shareable plan link");
-    field.value = url.href;
-    el(status).replaceChildren(field);
-    field.focus();
-    field.select();
-  }
+
+const errorSummary = $("[data-error-summary]");
+const errorList = $("[data-error-list]");
+const sendError = $("[data-send-error]");
+const submitButton = $<HTMLButtonElement>("[data-submit]");
+const submitLabel = submitButton.textContent ?? "";
+let sending = false;
+
+function finish() {
+  form.hidden = true;
+  const done = $("[data-quote-done]");
+  done.hidden = false;
+  done.focus({ preventScroll: true });
+  $("#quote").scrollIntoView({ behavior: reducedMotion.matches ? "auto" : "smooth", block: "start" });
 }
-el("share").onclick = () => copy("share-status");
-el("exit-share").onclick = () => copy("exit-status");
-el("exit-close").onclick = () => {
-  el("exit-card").hidden = true;
-  el("shortcut").focus();
-};
-document.documentElement.addEventListener(
-  "mouseleave",
-  (e) => {
-    if (
-      e.clientY <= 0 &&
-      matchMedia("(hover:hover) and (min-width:900px)").matches
-    )
-      el("exit-card").hidden = false;
-  },
-  { once: true },
-);
-if (endpoint) el("delivery-hint").hidden = true;
-form.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const calc = calculation();
-  if (!calc) {
-    text("send-status", "Check your calculator inputs before sending.");
-    numbers
-      .map(input)
-      .find((f) => !f.closest("label")?.hidden && !f.validity.valid)
-      ?.focus();
-    return;
-  }
-  const payload = {
-    ...Object.fromEntries(new FormData(form)),
-    agency_type: pick("type"),
-    state: select.value,
-    audience: pick("aud"),
-    households: calc.households,
-    postcards: calc.postcards,
-    intent_picked: pick("intent"),
-    intent_inferred: inferred,
-    calc_inputs: Object.fromEntries(
-      numbers.map((k) => [k, input(k).valueAsNumber]),
-    ),
-    visits,
-    lead_source: "ChatGPT ad: Home Care landing page",
-    utm_source: query.get("utm_source") || "",
-    utm_campaign: query.get("utm_campaign") || "",
-  };
-  if (!endpoint) {
-    const body = Object.entries(payload)
-      .map(
-        ([k, v]) =>
-          k.replaceAll("_", " ") +
-          ": " +
-          (typeof v === "object" ? JSON.stringify(v) : v),
-      )
-      .join("\n");
-    location.href =
-      "mailto:info@print-fast.com?subject=Home%20care%20mail%20plan%20request&body=" +
-      encodeURIComponent(body);
-    text(
-      "send-status",
-      "Send the draft in your email app to complete your request. You can also call 800-810-4818.",
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (sending) return;
+  sendError.hidden = true;
+
+  const problems = validateAll();
+  if (problems.length) {
+    errorList.replaceChildren(
+      ...problems.map(({ el, message }) => {
+        const li = document.createElement("li");
+        const a = document.createElement("a");
+        a.href = "#" + el.id;
+        a.textContent = message;
+        a.addEventListener("click", (e) => {
+          e.preventDefault();
+          el.focus();
+        });
+        li.append(a);
+        return li;
+      }),
     );
+    errorSummary.hidden = false;
+    problems.length > 1 ? errorSummary.focus() : problems[0].el.focus();
     return;
   }
-  const button = form.querySelector("button")!;
-  button.disabled = true;
+  errorSummary.hidden = true;
+
+  const data = new FormData(form);
+  // A filled honeypot is a bot: thank it and send nothing.
+  if (String(data.get("url") ?? "").trim()) return finish();
+
+  sending = true;
+  submitButton.disabled = true;
+  submitButton.textContent = "Sending…";
   try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+    const params = new URLSearchParams(location.search);
+    await submitHomeCareQuoteToZoho({
+      fullName: String(data.get("fullName")),
+      agency: String(data.get("agency")),
+      email: String(data.get("email")),
+      phone: phoneDigits(String(data.get("phone"))),
+      territory: String(data.get("territory")),
+      services: data.getAll("services").map(String),
+      budget: String(data.get("budget") ?? ""),
+      startDate: String(data.get("startDate") ?? ""),
+      selections: String(data.get("selections") ?? ""),
+      additionalInfo: String(data.get("additionalInfo") ?? ""),
+      consent: data.get("consent") === "on",
+      pageUrl: location.href,
+      gclid: params.get("gclid") ?? undefined,
     });
-    if (!response.ok) throw Error();
-    text(
-      "send-status",
-      "Your request was sent. Our team will follow up with your proof and quote.",
-    );
+    form.reset();
+    finish();
   } catch {
-    text(
-      "send-status",
-      "Your request could not be confirmed. Try again or call 800-810-4818.",
-    );
+    sendError.hidden = false;
   } finally {
-    button.disabled = false;
+    sending = false;
+    submitButton.disabled = false;
+    submitButton.textContent = submitLabel;
   }
 });
