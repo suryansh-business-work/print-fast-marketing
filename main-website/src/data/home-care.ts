@@ -133,6 +133,37 @@ export const samplePostcards = (
   return { alt, src: `${base}&tr=w-640`, srcset: `${base}&tr=w-480 480w, ${base}&tr=w-640 640w, ${base}&tr=w-960 960w` };
 });
 
+/** Responsive ImageKit source for a 1536x1024 creative in the Home Care folder. */
+const creative = (file: string, alt: string, updatedAt?: string) => {
+  const base = `${IK}${encodeURIComponent(file)}.png${updatedAt ? `?updatedAt=${updatedAt}&` : '?'}`;
+  return {
+    alt,
+    src: `${base}tr=w-960`,
+    srcset: `${base}tr=w-480 480w, ${base}tr=w-640 640w, ${base}tr=w-960 960w, ${base}tr=w-1280 1280w`,
+    width: 1536,
+    height: 1024,
+  };
+};
+
+/** Hero banner shown above the services checklist. */
+export const heroImage = creative(
+  'Banner_Homecare marketing 01',
+  'Home care marketing postcard: age in place, recover at home, live with support',
+);
+
+/** Creative for the "From the mailbox…" campaign cards. */
+export const campaignImages = {
+  directMail: creative(
+    'Targeted_direct_mail_Homecare marketing 02',
+    'Sample targeted direct mail postcard for a home care agency',
+    '1796989717109',
+  ),
+  social: creative(
+    'Coordinated_social_media_Homecare marketing 03',
+    'Sample coordinated social media post for a home care agency',
+  ),
+};
+
 export const faqs = [
   [
     'Does direct mail work for home care agencies?',

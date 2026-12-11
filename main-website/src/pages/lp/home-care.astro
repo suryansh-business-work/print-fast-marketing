@@ -11,6 +11,8 @@ import { ZOHO_HOME_CARE_SERVICES } from "@config/zoho-home-care";
 import {
   agencyServices,
   audienceOptions,
+  campaignImages,
+  heroImage,
   challenges,
   faqs,
   goals,
@@ -133,12 +135,18 @@ const PATTERNS = {
             </div>
           </div>
           <div class="card hero-card">
-            <div class="mock mock-teal">
-              <p class="eyebrow">Your agency / sample postcard</p>
-              <p class="mock-title">Age in place.<br />Recover at home.<br />Live with support.</p>
-              <p>Companionship, personal care or skilled support tailored to your needs.</p>
-              <p class="hint">Explore care options close to home.</p>
-            </div>
+            <img
+              class="creative"
+              src={heroImage.src}
+              srcset={heroImage.srcset}
+              sizes="(max-width: 960px) 92vw, 560px"
+              width={heroImage.width}
+              height={heroImage.height}
+              alt={heroImage.alt}
+              loading="eager"
+              fetchpriority="high"
+              decoding="async"
+            />
             <fieldset class="checks">
               <legend>
                 What services does your agency provide?
@@ -190,22 +198,32 @@ const PATTERNS = {
           </p>
           <div class="grid2">
             <article class="card">
-              <div class="mock mock-teal">
-                <p class="eyebrow">Sample postcard</p>
-                <p class="mock-title">Life at home, with the right support.</p>
-                <p>Daily assistance • Companionship • Recovery support</p>
-                <p><strong>Talk with your local care team.</strong></p>
-              </div>
+              <img
+                class="creative"
+                src={campaignImages.directMail.src}
+                srcset={campaignImages.directMail.srcset}
+                sizes="(max-width: 760px) 92vw, 560px"
+                width={campaignImages.directMail.width}
+                height={campaignImages.directMail.height}
+                alt={campaignImages.directMail.alt}
+                loading="lazy"
+                decoding="async"
+              />
               <h3 class="card-title">Targeted direct mail</h3>
               <p>Audience selection, custom design, printing, postage and mailing.</p>
             </article>
             <article class="card">
-              <div class="mock mock-blue">
-                <p class="eyebrow">Sample social post</p>
-                <p class="mock-title">Home is where recovery can begin.</p>
-                <p>Discover the in-home support options available in your community.</p>
-                <p><strong>Learn more about our services.</strong></p>
-              </div>
+              <img
+                class="creative"
+                src={campaignImages.social.src}
+                srcset={campaignImages.social.srcset}
+                sizes="(max-width: 760px) 92vw, 560px"
+                width={campaignImages.social.width}
+                height={campaignImages.social.height}
+                alt={campaignImages.social.alt}
+                loading="lazy"
+                decoding="async"
+              />
               <h3 class="card-title">Coordinated social media</h3>
               <p>Branded Facebook and Instagram content that complements your postcards.</p>
             </article>
