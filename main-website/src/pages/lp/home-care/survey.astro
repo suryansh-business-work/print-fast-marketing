@@ -1,0 +1,370 @@
+---
+// /lp/home-care/survey/ — the home care quote request as a step-by-step
+// survey. Same questions, rules and Zoho destination as the quote form on
+// /lp/home-care/; only the presentation differs. Kept out of search results:
+// it is a campaign destination, not a page anyone should land on cold.
+import "@styles/global.css";
+import "../../../styles/home-care.css";
+import "../../../styles/home-care-survey.css";
+import CookieConsent from "@components/CookieConsent.astro";
+import CampaignMeasurement from "@components/CampaignMeasurement.astro";
+import SEO from "@components/SEO.astro";
+import { SITE } from "@data/site";
+import { ZOHO_HOME_CARE_SERVICES } from "@config/zoho-home-care";
+import { HOME_CARE_MAX_LENGTH, HOME_CARE_PATTERNS } from "@config/home-care-form";
+import { agencyServices, audienceOptions, challenges, goals, nextSteps } from "../../../data/home-care";
+
+const SHORT = HOME_CARE_MAX_LENGTH.short;
+const LONG = HOME_CARE_MAX_LENGTH.long;
+
+// Ink burst on success: brand red and navy, spread evenly round the circle.
+const burst = Array.from({ length: 24 }, (_, i) => ({
+  angle: Math.round((360 / 24) * i + (i % 2 ? 7 : -7)),
+  distance: 70 + ((i * 37) % 60),
+  color: i % 3 === 2 ? "#102744" : "#c81127",
+  delay: (i % 4) * 30,
+  shape: i % 4 === 0 ? "dot" : "bar",
+}));
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#102744" />
+    <script is:inline>document.documentElement.classList.add("js");</script>
+    <link rel="icon" href="/favicon.ico" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+    />
+    <CampaignMeasurement />
+    <SEO
+      title="Home Care Marketing Survey | PrintFast"
+      appendSiteName={false}
+      description="Answer a few quick questions about your home care agency and get a custom direct mail and social media marketing quote."
+      noindex
+    />
+  </head>
+  <body class="hc hcs">
+    <a class="skip" href="#survey-card">Skip to the survey</a>
+    <header class="hcs-head">
+      <a href="/" aria-label="PrintFast home">
+        <img src={SITE.logoLight} alt="PrintFast" width="138" height="56" />
+      </a>
+    </header>
+
+    <main id="main" class="hcs-main">
+      <div class="hcs-intro">
+        <p class="tag">Home care marketing survey</p>
+        <h1>Get a custom marketing quote for your agency</h1>
+        <p class="lede">A few quick questions, about two minutes. Only the territory, services and your contact details are required.</p>
+      </div>
+
+      <div class="progress" data-progress>
+        <p class="progress-count" data-count aria-hidden="true">Step 1 of 9</p>
+        <div
+          class="bar"
+          role="progressbar"
+          aria-label="Survey progress"
+          aria-valuemin="1"
+          aria-valuemax="9"
+          aria-valuenow="1"
+          aria-valuetext="Step 1 of 9"
+          data-bar
+        >
+          <span data-bar-fill></span>
+        </div>
+      </div>
+
+      <div class="card survey-card" id="survey-card" data-card>
+        <noscript>
+          <p class="send-error">
+            This survey needs JavaScript. Please use the
+            <a href="/lp/home-care/#quote">quote form</a> instead, or call us at
+            <a href={SITE.phoneHref}>{SITE.phone}</a>.
+          </p>
+        </noscript>
+
+        <form id="survey" novalidate data-survey>
+          <!-- Bots fill every field; people never see this one. -->
+          <div class="honeypot" aria-hidden="true">
+            <label for="sv-url">Leave this field empty</label>
+            <input id="sv-url" name="url" type="text" tabindex="-1" autocomplete="off" />
+          </div>
+
+          <p class="sr-only" aria-live="polite" data-live></p>
+
+          <div class="error-summary" data-error-summary tabindex="-1" hidden role="alert">
+            <strong>Please fix the highlighted fields.</strong>
+            <ul data-error-list></ul>
+          </div>
+
+          <div class="steps" data-steps>
+            <!-- 1 -->
+            <section class="step" data-step="agencyServices" data-optional>
+              <fieldset class="field" data-field id="sv-agency-services">
+                <legend><h2 class="q" tabindex="-1">What services does your agency provide?</h2></legend>
+                <p class="hint">Select all that apply.</p>
+                <div class="opts">
+                  {agencyServices.map((s, i) => (
+                    <label class="opt" style={`--i:${i}`}>
+                      <input type="checkbox" name="agencyService" value={s} />
+                      <span class="tick" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg></span>
+                      <span class="opt-text">{s}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </section>
+
+            <!-- 2 -->
+            <section class="step" data-step="goals" data-optional hidden>
+              <fieldset class="field" data-field id="sv-goals">
+                <legend><h2 class="q" tabindex="-1">What would you like your marketing to accomplish?</h2></legend>
+                <p class="hint">Select all that apply.</p>
+                <div class="opts">
+                  {goals.map((g, i) => (
+                    <label class="opt" style={`--i:${i}`}>
+                      <input type="checkbox" name="goal" value={g.title} />
+                      <span class="tick" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg></span>
+                      <span class="opt-text">
+                        {g.title}
+                        <small>{g.text}</small>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </section>
+
+            <!-- 3 -->
+            <section class="step" data-step="territory" hidden>
+              <h2 class="q" tabindex="-1">Where do you serve?</h2>
+              <div class="field" data-field>
+                <label class="label" for="sv-territory">Service territory <span aria-hidden="true">*</span></label>
+                <input id="sv-territory" name="territory" type="text" required minlength="2" maxlength="255" placeholder="Towns, ZIP codes or counties" aria-describedby="sv-territory-err" />
+                <p class="err" id="sv-territory-err" hidden></p>
+              </div>
+              <div class="field" data-field>
+                <label class="label" for="sv-communities">Specific communities or neighborhoods (optional)</label>
+                <input id="sv-communities" name="communities" type="text" maxlength={SHORT} placeholder="Name a community or describe your ideal audience" aria-describedby="sv-communities-err" />
+                <p class="err" id="sv-communities-err" hidden></p>
+              </div>
+            </section>
+
+            <!-- 4 -->
+            <section class="step" data-step="audiences" data-optional hidden>
+              <fieldset class="field" data-field id="sv-audiences">
+                <legend><h2 class="q" tabindex="-1">Who do you want to reach?</h2></legend>
+                <p class="hint">Select all that apply. We review available list criteria and counts with you.</p>
+                <div class="opts">
+                  {audienceOptions.map((a, i) => (
+                    <label class="opt" style={`--i:${i}`}>
+                      <input type="checkbox" name="audience" value={a} />
+                      <span class="tick" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg></span>
+                      <span class="opt-text">{a}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </section>
+
+            <!-- 5 -->
+            <section class="step" data-step="usedMail" data-optional hidden>
+              <fieldset class="field" data-field id="sv-used-mail">
+                <legend><h2 class="q" tabindex="-1">Have you used direct mail before?</h2></legend>
+                <div class="opts opts-row">
+                  {["Yes", "No", "Not sure"].map((v, i) => (
+                    <label class="opt opt-radio" style={`--i:${i}`}>
+                      <input type="radio" name="usedMail" value={v} />
+                      <span class="tick" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg></span>
+                      <span class="opt-text">{v}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </section>
+
+            <!-- 5b: only after "Yes" -->
+            <section class="step" data-step="mailDetails" data-optional data-when-mail="Yes" hidden>
+              <h2 class="q" tabindex="-1">Tell us about your mailings</h2>
+              {[
+                ["sv-mail-where", "mailWhere", "Where have you mailed? (optional)", "Towns, ZIP codes, neighborhoods or communities"],
+                ["sv-mail-what", "mailWhat", "What did you mail and how often? (optional)", "Postcards, letters, monthly, one-time, etc."],
+                ["sv-mail-results", "mailResults", "What results did you see? (optional)", "Inquiries, referrals, clients, or not tracked"],
+              ].map(([id, name, label, placeholder]) => (
+                <div class="field" data-field>
+                  <label class="label" for={id}>{label}</label>
+                  <input id={id} name={name} type="text" maxlength={SHORT} placeholder={placeholder} aria-describedby={`${id}-err`} />
+                  <p class="err" id={`${id}-err`} hidden></p>
+                </div>
+              ))}
+            </section>
+
+            <!-- 6 -->
+            <section class="step" data-step="challenges" data-optional hidden>
+              <fieldset class="field" data-field id="sv-challenges">
+                <legend><h2 class="q" tabindex="-1">What has been your biggest challenge?</h2></legend>
+                <p class="hint">Select all that apply.</p>
+                <div class="opts">
+                  {challenges.map((c, i) => (
+                    <label class="opt" style={`--i:${i}`}>
+                      <input type="checkbox" name="challenge" value={c} />
+                      <span class="tick" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg></span>
+                      <span class="opt-text">{c}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </section>
+
+            <!-- 7 -->
+            <section class="step" data-step="services" hidden>
+              <fieldset class="field" data-field data-group="services" id="sv-services" aria-describedby="sv-services-err">
+                <legend>
+                  <h2 class="q" tabindex="-1">Which services interest you?</h2>
+                  <span class="sr-only">(required, choose at least one)</span>
+                </legend>
+                <p class="hint">Select at least one. <span aria-hidden="true">*</span></p>
+                <div class="opts">
+                  {ZOHO_HOME_CARE_SERVICES.map((s, i) => (
+                    <label class="opt" style={`--i:${i}`}>
+                      <input type="checkbox" id={`sv-service-${i}`} name="services" value={s} />
+                      <span class="tick" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg></span>
+                      <span class="opt-text">{s}</span>
+                    </label>
+                  ))}
+                </div>
+                <p class="err" id="sv-services-err" hidden></p>
+              </fieldset>
+            </section>
+
+            <!-- 8 -->
+            <section class="step" data-step="details" data-optional hidden>
+              <h2 class="q" tabindex="-1">A few optional details</h2>
+              <div class="field" data-field>
+                <label class="label" for="sv-budget">Approximate budget in USD (optional)</label>
+                <input id="sv-budget" name="budget" type="text" inputmode="numeric" maxlength="16" pattern={HOME_CARE_PATTERNS.budget} placeholder="e.g. 5,000" aria-describedby="sv-budget-err" />
+                <p class="err" id="sv-budget-err" hidden></p>
+              </div>
+              <div class="field" data-field>
+                <label class="label" for="sv-start">Preferred start date (optional)</label>
+                <input id="sv-start" name="startDate" type="date" aria-describedby="sv-start-err" />
+                <p class="err" id="sv-start-err" hidden></p>
+              </div>
+              <div class="field" data-field>
+                <label class="label" for="sv-info">Additional information (optional)</label>
+                <textarea id="sv-info" name="additionalInfo" rows="4" maxlength={LONG} placeholder="Questions, goals or details about your previous campaigns" aria-describedby="sv-info-err"></textarea>
+                <p class="err" id="sv-info-err" hidden></p>
+              </div>
+            </section>
+
+            <!-- 9 -->
+            <section class="step" data-step="contact" hidden>
+              <h2 class="q" tabindex="-1">Where should we send your quote?</h2>
+              <div class="review" data-review-wrap hidden>
+                <p class="review-title">Your answers</p>
+                <dl data-review></dl>
+              </div>
+              <div class="form-grid">
+                <div class="field" data-field>
+                  <label class="label" for="sv-name">Full name <span aria-hidden="true">*</span></label>
+                  <input id="sv-name" name="fullName" type="text" required minlength="2" maxlength="255" autocomplete="name" placeholder="Your name" aria-describedby="sv-name-err" />
+                  <p class="err" id="sv-name-err" hidden></p>
+                </div>
+                <div class="field" data-field>
+                  <label class="label" for="sv-agency">Agency name <span aria-hidden="true">*</span></label>
+                  <input id="sv-agency" name="agency" type="text" required minlength="2" maxlength="255" autocomplete="organization" placeholder="Your business" aria-describedby="sv-agency-err" />
+                  <p class="err" id="sv-agency-err" hidden></p>
+                </div>
+                <div class="field" data-field>
+                  <label class="label" for="sv-email">Business email <span aria-hidden="true">*</span></label>
+                  <input id="sv-email" name="email" type="email" required maxlength="255" autocomplete="email" pattern={HOME_CARE_PATTERNS.email} placeholder="you@agency.com" aria-describedby="sv-email-err" />
+                  <p class="err" id="sv-email-err" hidden></p>
+                </div>
+                <div class="field" data-field>
+                  <label class="label" for="sv-phone">Phone <span aria-hidden="true">*</span></label>
+                  <input id="sv-phone" name="phone" type="tel" required maxlength="20" autocomplete="tel-national" inputmode="tel" pattern={HOME_CARE_PATTERNS.phone} placeholder="Business phone" aria-describedby="sv-phone-err" />
+                  <p class="err" id="sv-phone-err" hidden></p>
+                </div>
+              </div>
+              <div class="field" data-field>
+                <label class="check consent">
+                  <input id="sv-consent" name="consent" type="checkbox" required aria-describedby="sv-consent-err" />
+                  <span>
+                    I accept the <a href="/terms-of-use/" target="_blank" rel="noopener">Terms and Conditions</a>
+                    and agree to be contacted. <span aria-hidden="true">*</span>
+                  </span>
+                </label>
+                <p class="err" id="sv-consent-err" hidden></p>
+              </div>
+            </section>
+          </div>
+
+          <p class="send-error" data-send-error hidden role="alert">
+            We could not send your request just now. Your answers are saved on
+            this page. Please try again, or call us at
+            <a href={SITE.phoneHref}>{SITE.phone}</a>.
+          </p>
+
+          <div class="survey-nav" data-nav>
+            <button type="button" class="btn-ghost" data-back hidden>
+              <span aria-hidden="true">←</span> Back
+            </button>
+            <span class="survey-nav-end">
+              <button type="button" class="btn-link" data-skip>Skip</button>
+              <button type="button" class="btn" data-next>Next</button>
+              <button type="submit" class="btn btn-submit" data-submit hidden>
+                <span class="spinner" aria-hidden="true"></span>
+                <span data-submit-label>Request my custom marketing quote</span>
+              </button>
+            </span>
+          </div>
+        </form>
+
+        <div class="done" data-done hidden>
+          <div class="seal" aria-hidden="true">
+            <span class="burst">
+              {burst.map((p) => (
+                <i
+                  class={p.shape}
+                  style={`--a:${p.angle}deg;--d:${p.distance}px;--c:${p.color};--delay:${p.delay}ms`}
+                ></i>
+              ))}
+            </span>
+            <svg viewBox="0 0 64 64">
+              <circle cx="32" cy="32" r="30" />
+              <path d="M19 33.5l9 9 17-19" />
+            </svg>
+          </div>
+          <h2 class="done-title" tabindex="-1" data-done-heading>Thank you. Your quote request is in.</h2>
+          <p class="done-text">
+            We'll review your agency's services, territory and goals, and get
+            back to you within one business day. Need us sooner? Call
+            <a href={SITE.phoneHref}>{SITE.phone}</a>.
+          </p>
+          <ul class="chips" data-chips aria-label="Your selections"></ul>
+          <div class="done-next">
+            <h3>What happens next</h3>
+            <ol>
+              {nextSteps.map((s, i) => <li style={`--i:${i}`}>{s}</li>)}
+            </ol>
+          </div>
+          <a class="done-back" href="/lp/home-care/">Back to home care marketing</a>
+        </div>
+      </div>
+    </main>
+
+    <footer class="hcs-foot">
+      <p>
+        © PrintFast Marketing Solutions ·
+        <a href="/privacy-policy/">Privacy policy</a> ·
+        <a href="/terms-of-use/">Terms of use</a>
+      </p>
+    </footer>
+    <CookieConsent />
+    <script src="../../../scripts/home-care-survey.ts"></script>
+  </body>
+</html>

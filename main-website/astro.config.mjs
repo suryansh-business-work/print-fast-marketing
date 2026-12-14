@@ -20,7 +20,8 @@ export default defineConfig({
   site: SITE_URL,
   integrations: [
     tailwind({ applyBaseStyles: false }),
-    sitemap(),
+    // The survey is noindex, so it stays out of the sitemap too.
+    sitemap({ filter: (page) => !page.includes('/lp/home-care/survey') }),
     react(),
   ],
   server: {

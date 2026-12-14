@@ -8,6 +8,7 @@ import { SITE } from "@data/site";
 // The services options come straight from the Zoho form the quote posts to,
 // so a value Zoho would refuse can never be rendered.
 import { ZOHO_HOME_CARE_SERVICES } from "@config/zoho-home-care";
+import { HOME_CARE_PATTERNS } from "@config/home-care-form";
 import {
   agencyServices,
   audienceOptions,
@@ -30,13 +31,8 @@ const nav = [
   ["faq", "FAQ"],
 ];
 
-// The checks Zoho applies, as input patterns. String.raw because a quoted
-// attribute in the template drops the backslashes.
-const PATTERNS = {
-  email: String.raw`[^\s@]+@[^\s@]+\.[^\s@]{2,}`,
-  phone: String.raw`(\+?1[\s.\-]?)?\(?[2-9]\d{2}\)?[\s.\-]?\d{3}[\s.\-]?\d{4}`,
-  budget: String.raw`\$?\s*\d{1,3}(,?\d{3})*`,
-};
+// The checks Zoho applies, shared with the survey at /lp/home-care/survey/.
+const PATTERNS = HOME_CARE_PATTERNS;
 ---
 
 <!doctype html>
@@ -335,7 +331,7 @@ const PATTERNS = {
                 <input
                   id="target-communities"
                   type="text"
-                  maxlength="500"
+                  maxlength="255"
                   placeholder="Name a community or describe your ideal audience"
                   data-select
                 />
@@ -381,7 +377,7 @@ const PATTERNS = {
               ].map(([id, label, placeholder]) => (
                 <label class="field">
                   <span class="label">{label}</span>
-                  <input id={id} type="text" maxlength="500" placeholder={placeholder} data-select />
+                  <input id={id} type="text" maxlength="255" placeholder={placeholder} data-select />
                 </label>
               ))}
             </div>
@@ -400,7 +396,7 @@ const PATTERNS = {
                 <input
                   id="worked-well"
                   type="text"
-                  maxlength="500"
+                  maxlength="255"
                   placeholder="Share any marketing channels or campaigns that worked"
                   data-select
                 />

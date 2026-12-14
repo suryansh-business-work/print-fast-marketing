@@ -1,4 +1,12 @@
 import { submitHomeCareQuoteToZoho } from "@config/zoho-home-care";
+import {
+  HOME_CARE_MESSAGES,
+  homeCareRules as rules,
+  homeCareSelectionsSummary,
+  phoneDigits,
+  todayIso,
+  type HomeCareSelections,
+} from "@config/home-care-form";
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode = document) =>
   root.querySelector<T>(sel)!;
@@ -45,24 +53,22 @@ const quoteTerritory = $<HTMLInputElement>("#q-territory");
 let summaryEdited = false;
 let territoryEdited = false;
 
-function summary() {
-  const lines: string[] = [];
-  const add = (label: string, items: string[] | string) => {
-    const text = Array.isArray(items) ? items.join("; ") : items;
-    if (text) lines.push(`${label}: ${text}`);
+function answers(): HomeCareSelections {
+  return {
+    agencyServices: checked("agencyService"),
+    goals: checked("goal"),
+    audiences: checked("audience"),
+    communities: value("target-communities"),
+    usedMail: checked("usedMail").join("; "),
+    mailWhere: value("mail-where"),
+    mailWhat: value("mail-what"),
+    mailResults: value("mail-results"),
+    challenges: checked("challenge"),
+    workedWell: value("worked-well"),
   };
-  add("Services provided", checked("agencyService"));
-  add("Goals", checked("goal"));
-  add("Audiences", checked("audience"));
-  add("Communities", value("target-communities"));
-  add("Used direct mail before", checked("usedMail"));
-  add("Mailed in", value("mail-where"));
-  add("What and how often", value("mail-what"));
-  add("Results", value("mail-results"));
-  add("Biggest challenges", checked("challenge"));
-  add("What worked well", value("worked-well"));
-  return lines.join("\n");
 }
+
+const summary = () => homeCareSelectionsSummary(answers());
 
 function syncSelections() {
   if (!summaryEdited) summaryBox.value = summary();
@@ -169,48 +175,8 @@ const touched = new Set<string>();
 const servicesGroup = $<HTMLFieldSetElement>('[data-group="services"]');
 const serviceBoxes = $$<HTMLInputElement>('input[name="services"]', form);
 
-const phoneDigits = (raw: string) => {
-  const d = raw.replace(/\D/g, "");
-  return d.length === 11 && d.startsWith("1") ? d.slice(1) : d;
-};
-const todayIso = () => {
-  const now = new Date();
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-};
 const startInput = $<HTMLInputElement>("#q-start");
 startInput.min = todayIso();
-
-const rules: Record<string, (v: string, el: Field) => string> = {
-  fullName: (v) =>
-    !v ? "Enter your full name." : v.length < 2 || !/\p{L}/u.test(v) ? "Enter a valid name." : "",
-  agency: (v) => (!v ? "Enter your agency name." : v.length < 2 ? "Enter a valid agency name." : ""),
-  email: (v, el) =>
-    !v
-      ? "Enter your business email."
-      : el.validity.typeMismatch || el.validity.patternMismatch
-        ? "Enter an email like name@agency.com."
-        : "",
-  phone: (v) => {
-    if (!v) return "Enter your phone number.";
-    const d = phoneDigits(v);
-    return d.length !== 10 || /^[01]/.test(d) ? "Enter a 10-digit US phone number, like 732-555-0100." : "";
-  },
-  territory: (v) => (!v ? "Enter the towns, ZIP codes or counties you serve." : v.length < 2 ? "Enter a valid service territory." : ""),
-  budget: (v, el) => {
-    if (!v) return "";
-    if (el.validity.patternMismatch) return "Enter a whole dollar amount, like 5,000.";
-    return Number(v.replace(/\D/g, "")) < 1 ? "Enter an amount greater than zero." : "";
-  },
-  startDate: (v, el) => {
-    if (!v) return el.validity.badInput ? "Enter a complete date." : "";
-    if (v < todayIso()) return "Choose today or a later date.";
-    const max = new Date();
-    max.setFullYear(max.getFullYear() + 2);
-    return new Date(v) > max ? "Choose a date within the next two years." : "";
-  },
-  selections: (v) => (v.length > 5000 ? "Keep this under 5,000 characters." : ""),
-  additionalInfo: (v) => (v.length > 5000 ? "Keep this under 5,000 characters." : ""),
-};
 
 function setError(id: string, host: HTMLElement, message: string, controls: Field[]) {
   const err = $<HTMLElement>("#" + id);
@@ -222,18 +188,18 @@ function setError(id: string, host: HTMLElement, message: string, controls: Fiel
 
 function validateField(el: Field): string {
   const v = el.value.trim();
-  const message = rules[el.name]?.(v, el) ?? "";
+  const message = rules[el.name]?.(v, el.validity) ?? "";
   setError(el.id + "-err", el.closest<HTMLElement>("[data-field]")!, message, [el]);
   return message;
 }
 function validateServices(): string {
-  const message = serviceBoxes.some((b) => b.checked) ? "" : "Select at least one service.";
+  const message = serviceBoxes.some((b) => b.checked) ? "" : HOME_CARE_MESSAGES.services;
   setError("q-services-err", servicesGroup, message, serviceBoxes);
   return message;
 }
 function validateConsent(): string {
   const box = $<HTMLInputElement>("#q-consent");
-  const message = box.checked ? "" : "Please accept the Terms and Conditions to continue.";
+  const message = box.checked ? "" : HOME_CARE_MESSAGES.consent;
   setError("q-consent-err", box.closest<HTMLElement>("[data-field]")!, message, [box]);
   return message;
 }
@@ -335,7 +301,9 @@ form.addEventListener("submit", async (event) => {
       services: data.getAll("services").map(String),
       budget: String(data.get("budget") ?? ""),
       startDate: String(data.get("startDate") ?? ""),
-      selections: String(data.get("selections") ?? ""),
+      answers: answers(),
+      // The answers have their own Zoho fields; the summary goes too only when the visitor rewrote it.
+      selections: summaryEdited ? String(data.get("selections") ?? "") : "",
       additionalInfo: String(data.get("additionalInfo") ?? ""),
       consent: data.get("consent") === "on",
       pageUrl: location.href,
