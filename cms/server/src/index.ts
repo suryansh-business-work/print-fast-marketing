@@ -164,7 +164,9 @@ app.get('/admin/preview/:id', cookieParser(), ah(async (req, res) => {
 
 app.use((req, res, next) => (req.path === '/admin' ? res.redirect(301, '/admin/') : next()));
 app.use('/admin', express.static(config.adminDist, { index: false, maxAge: '1y', immutable: true }));
-app.get('/admin/*', (_req, res) => {
+// A regex, not '/admin/*': the pnpm-deployed node_modules can resolve Express 5,
+// whose path-to-regexp rejects bare '*'. A regex works on Express 4 and 5.
+app.get(/^\/admin\/.*/, (_req, res) => {
   if (!fs.existsSync(adminIndex)) return res.status(503).type('text/plain').send('Admin portal is not built.');
   res.set('Cache-Control', 'no-cache');
   res.set('X-Robots-Tag', 'noindex, nofollow');
