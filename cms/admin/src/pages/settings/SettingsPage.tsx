@@ -9,6 +9,8 @@ import AdminsTab from './AdminsTab';
 import ServerTab from './ServerTab';
 import ProfileTab from './ProfileTab';
 import AiConnectionsTab from './AiConnectionsTab';
+import SeoTab from './seo/SeoTab';
+import TrackingTab from './TrackingTab';
 
 interface TabDef {
   key: string;
@@ -20,6 +22,8 @@ interface TabDef {
 const TABS: TabDef[] = [
   { key: 'general', label: 'General', perm: 'settings', element: <GeneralTab /> },
   { key: 'smtp', label: 'Email (SMTP)', perm: 'settings', element: <SmtpTab /> },
+  { key: 'seo', label: 'SEO & GEO', perm: 'settings', element: <SeoTab /> },
+  { key: 'tracking', label: 'Tracking & pixels', perm: 'settings', element: <TrackingTab /> },
   { key: 'admins', label: 'Admins', perm: 'admins', element: <AdminsTab /> },
   { key: 'server', label: 'Server', perm: 'settings', element: <ServerTab /> },
   { key: 'ai', label: 'AI connections', element: <AiConnectionsTab /> },
@@ -45,11 +49,15 @@ export default function SettingsPage() {
   const current = tabs.find((t) => t.key === tab);
 
   if (!current) return <Navigate to={`/settings/${tabs[0].key}`} replace />;
-  const title = current.key === 'profile' ? 'Your profile' : current.key === 'ai' ? 'AI connections' : 'Settings';
+  const title = current.key === 'profile' ? 'Your profile' : current.key === 'ai' ? 'AI connections' : current.key === 'seo' ? 'SEO & GEO' : current.key === 'tracking' ? 'Tracking & pixels' : 'Settings';
   const subtitle =
     current.key === 'ai'
       ? 'Connect AI assistants such as Claude or ChatGPT to the CMS, and manage what is connected.'
-      : 'Site configuration, email delivery, admin users and server health.';
+      : current.key === 'seo'
+        ? 'How print-fast.com, the shop and the blog appear in Google, social shares and AI search.'
+        : current.key === 'tracking'
+          ? 'Analytics, ad pixels and other tags, loaded only with the visitor\'s cookie consent.'
+          : 'Site configuration, email delivery, admin users and server health.';
 
   return (
     <>

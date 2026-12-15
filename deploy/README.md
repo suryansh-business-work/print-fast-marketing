@@ -13,7 +13,9 @@ provisions the server.
 
 Containers only ever bind to loopback. Host Nginx terminates TLS and proxies.
 
-**CMS-first page routing.** The `pages` entry of `print-fast-cms` in `apps.json` changes `location /` on print-fast.com and shop.print-fast.com: every page URL goes to the CMS first. The CMS answers pages built or imported in Admin → Pages, plus the MCP OAuth endpoints (`/authorize`, `/token`, `/register`, `/revoke`, `/.well-known/oauth-*`) on print-fast.com. Everything else gets a fast `404`, and Nginx then serves the static container (`error_page 404 5xx = @pf_static`, 2 s connect timeout). URLs ending in a file extension go straight to the static container. To turn this off, remove `pages` and redeploy.
+**CMS-first page routing.** The `pages` entry of `print-fast-cms` in `apps.json` changes `location /` on print-fast.com and shop.print-fast.com: every page URL goes to the CMS first. The CMS answers pages built or imported in Admin → Pages, plus the MCP OAuth endpoints (`/authorize`, `/token`, `/register`, `/revoke`, `/.well-known/oauth-*`) on print-fast.com. Everything else gets a fast `404`, and Nginx then serves the static container (`error_page 404 5xx = @pf_static`, 2 s connect timeout). URLs ending in a file extension go straight to the static container, except `/robots.txt`, `/llms.txt` and `/pages-sitemap.xml`: the CMS generates those, with the same static fallback.
+Built-in pages listed in a site's sitemap are also answered by the CMS. It fetches the static page (cached ~60 s) and applies the site-wide SEO, URL overrides and tracking from Admin → Settings.
+Admin → Settings → SEO & GEO → "enabled" off returns those to plain static serving. To turn this off, remove `pages` and redeploy.
 
 ## `apps.json` is the single source of truth
 

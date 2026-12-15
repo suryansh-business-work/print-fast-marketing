@@ -18,6 +18,10 @@ const schema = new Schema(
       fromName: { type: String, default: 'PrintFast' },
       fromEmail: { type: String, default: '' },
     },
+    /** lib/seoSchema.ts seoSettingsSchema; validated on save. */
+    seo: { type: Schema.Types.Mixed, default: null },
+    /** lib/seoSchema.ts trackingSchema; validated on save. */
+    tracking: { type: Schema.Types.Mixed, default: null },
   },
   { timestamps: true },
 );

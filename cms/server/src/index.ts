@@ -20,6 +20,9 @@ import { publicRouter } from './routes/public.js';
 import { pagesRouter } from './routes/pages.js';
 import { taxonomiesRouter } from './routes/taxonomies.js';
 import { authorsRouter } from './routes/authors.js';
+import { seoRouter } from './routes/seo.js';
+import { applySeo, llmsTxt, pagesSitemap, robotsTxt, seoStateNow, startSeoState } from './lib/seo.js';
+import { fetchOriginal } from './lib/siteShell.js';
 import { connectionsRouter, MCP_PATH, mcpUrl } from './routes/connections.js';
 import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
@@ -33,7 +36,7 @@ import { readSession, SESSION_COOKIE } from './lib/session.js';
 import { PAGE_PATH, RESERVED_ROOTS, type SiteKey } from './lib/pageSchema.js';
 import { FRAGMENT_HEADER, FRAGMENT_ROUTE, isFragmentToken, renderPage } from './lib/renderPage.js';
 import { SHELL_HEADER } from './lib/siteShell.js';
-import { getRendered, isPublished, setRendered, startPageIndex } from './lib/pageIndex.js';
+import { getRendered, isKnownSitePage, isPublished, setRendered, startPageIndex } from './lib/pageIndex.js';
 import { errorHandler, notFoundApi } from './middleware/error.js';
 import { ah } from './lib/http.js';
 
@@ -124,6 +127,7 @@ api.use('/pages', pagesRouter);
 api.use('/taxonomies', taxonomiesRouter);
 api.use('/authors', authorsRouter);
 api.use('/connections', connectionsRouter);
+api.use('/seo', seoRouter);
 api.use(notFoundApi);
 api.use(errorHandler);
 
@@ -188,6 +192,7 @@ async function mountBlog() {
       },
     }),
   );
+  mountSeoFiles();
   mountPages(handler);
   // Not mounted at '/blog': Express would strip the prefix, and Astro routes on the full path.
   app.use((req, res, next) => (req.path === '/blog' || req.path.startsWith('/blog/') ? handler(req, res, next) : next()));
@@ -217,6 +222,28 @@ const sendPage = (res: express.Response, html: string, preview: boolean) => {
   res.type('html').send(html);
 };
 
+const seoOn = () => seoStateNow()?.seo.enabled ?? false;
+
+// Blog pages (cms/blog/src/middleware.ts) run through the same SEO pass, in-process.
+(globalThis as Record<string, unknown>).__pfSeoTransform = (html: string, ctx: { path: string; fields: Record<string, unknown> | null }) =>
+  seoOn() ? applySeo(html, { site: 'main', path: ctx.path, fields: ctx.fields as never, templateTitle: false }) : html;
+
+function mountSeoFiles() {
+  // Off -> 404 -> Nginx serves the static site's own files.
+  app.get('/robots.txt', ah(async (req, res, next) => {
+    if (!seoOn() || req.get(SHELL_HEADER)) return next();
+    res.set('Cache-Control', 'public, max-age=300').type('text/plain').send(robotsTxt(siteForHost(req)));
+  }));
+  app.get('/llms.txt', ah(async (req, res, next) => {
+    if (!seoOn() || !seoStateNow()?.seo.llms.enabled || req.get(SHELL_HEADER)) return next();
+    res.set('Cache-Control', 'public, max-age=300').type('text/markdown; charset=utf-8').send(await llmsTxt(siteForHost(req)));
+  }));
+  app.get('/pages-sitemap.xml', ah(async (req, res, next) => {
+    if (req.get(SHELL_HEADER)) return next();
+    res.set('Cache-Control', 'public, max-age=300').type('application/xml').send(await pagesSitemap(siteForHost(req)));
+  }));
+}
+
 function mountPages(handler: AstroHandler) {
   // Section renderer used by lib/renderPage.ts over loopback only.
   app.use(FRAGMENT_ROUTE, (req, res, next) => {
@@ -231,7 +258,20 @@ function mountPages(handler: AstroHandler) {
     const slug = req.path.replace(/^\/+|\/+$/g, '').toLowerCase();
     if (slug && (!PAGE_PATH.test(slug) || RESERVED_ROOTS.includes(slug.split('/')[0]))) return next();
     const site = siteForHost(req);
-    if (!isPublished(site, slug)) return next();
+    if (!isPublished(site, slug)) {
+      // A built-in page: serve the static original with live SEO, overrides and tracking.
+      const path = slug ? `/${slug}/` : '/';
+      if (!seoOn() || req.path !== path || !isKnownSitePage(site, path)) return next();
+      const key = `seo:${site}:${path}`;
+      let html = getRendered(key);
+      if (!html) {
+        const original = await fetchOriginal(site, path, false, 60_000);
+        if (!original) return next();
+        html = applySeo(original, { site, path });
+        setRendered(key, html);
+      }
+      return sendPage(res, html, false);
+    }
     if (!req.path.endsWith('/')) return res.redirect(301, `/${slug}/${req.originalUrl.slice(req.path.length)}`);
 
     const key = `${site}:${slug}`;
@@ -251,6 +291,7 @@ async function main() {
   await connectDatabase();
   await seed();
   await migrateAuthors().catch((err) => console.warn('[cms] author migration failed:', err?.message ?? err));
+  startSeoState();
   await mountBlog();
   startPageIndex();
   app.use((_req, res) => res.status(404).type('text/plain').send('Not found'));

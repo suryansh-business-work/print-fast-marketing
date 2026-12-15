@@ -22,7 +22,7 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
 import { useAuth } from '../auth/AuthContext';
 import { brand, SIDEBAR_WIDTH } from '../theme';
-import { NAV_ITEMS } from './navItems';
+import { isGroup, NAV_ITEMS } from './navItems';
 import Sidebar, { SIDEBAR_COLLAPSED_KEY, SIDEBAR_COLLAPSED_WIDTH } from './Sidebar';
 
 const visuallyHidden = { border: 0, clip: 'rect(0 0 0 0)', height: '1px', margin: '-1px', overflow: 'hidden', padding: 0, position: 'absolute', whiteSpace: 'nowrap', width: '1px' } as const;
@@ -46,7 +46,7 @@ export default function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const current = NAV_ITEMS.filter((i) => (i.end ? location.pathname === i.to : location.pathname.startsWith(i.to))).pop();
+  const current = NAV_ITEMS.flatMap((i) => (isGroup(i) ? i.children : [i])).filter((i) => (i.end ? location.pathname === i.to : location.pathname.startsWith(i.to))).pop();
 
   const handleLogout = async () => {
     setMenuAnchor(null);

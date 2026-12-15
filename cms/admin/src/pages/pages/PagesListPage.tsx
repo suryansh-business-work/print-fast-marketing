@@ -34,6 +34,8 @@ import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import WebOutlinedIcon from '@mui/icons-material/WebOutlined';
+import TravelExploreIcon from '@mui/icons-material/TravelExplore';
+import SeoOverrideDialog, { type SeoOverrideTarget } from '../../components/seo/SeoOverrideDialog';
 import PageHeader from '../../components/PageHeader';
 import StatusChip from '../../components/StatusChip';
 import ConfirmDialog from '../../components/ConfirmDialog';
@@ -275,6 +277,7 @@ function SitePagesTab() {
   const [site, setSite] = useState('');
   const [search, setSearch] = useState('');
   const [opening, setOpening] = useState<string | null>(null);
+  const [seoFor, setSeoFor] = useState<SeoOverrideTarget | null>(null);
 
   const load = useCallback(async (refresh = false) => {
     setLoading(true);
@@ -322,7 +325,7 @@ function SitePagesTab() {
       <Box sx={{ px: 2, pt: 2 }}>
         <Alert severity="info">
           These pages are built into the website code. Choose <strong>Edit</strong> to copy one into the page editor as a draft. Nothing changes on the
-          live site until you publish it; then the CMS version replaces the built-in page. Set it back to draft or delete it to restore the original.
+          live site until you publish it; then the CMS version replaces the built-in page. Set it back to draft or delete it to restore the original. To change only the search and sharing details, choose <strong>SEO</strong>.
         </Alert>
       </Box>
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} sx={{ p: 2 }}>
@@ -409,6 +412,20 @@ function SitePagesTab() {
                       >
                         {p.pageId ? 'Open in editor' : 'Edit'}
                       </Button>
+                      {!p.pageId && (
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          color="secondary"
+                          startIcon={<TravelExploreIcon fontSize="small" />}
+                          onClick={() => setSeoFor({ site: p.site, path: p.path, title: p.title })}
+                        >
+                          SEO
+                          <Box component="span" sx={visuallyHidden}>
+                            : {p.title} ({siteHost(p.site)}{p.path})
+                          </Box>
+                        </Button>
+                      )}
                       <Button size="small" color="secondary" href={p.url} target="_blank" rel="noopener" endIcon={<OpenInNewIcon fontSize="small" />}>
                         View
                         <Box component="span" sx={visuallyHidden}>
@@ -423,6 +440,7 @@ function SitePagesTab() {
           </TableBody>
         </Table>
       </TableContainer>
+      <SeoOverrideDialog open={!!seoFor} target={seoFor} onClose={() => setSeoFor(null)} />
     </>
   );
 }

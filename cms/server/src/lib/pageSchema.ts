@@ -1,4 +1,5 @@
 import * as yup from 'yup';
+import { seoFieldShape } from './seoSchema.js';
 import { sanitizePostHtml, sanitizePageHtml, plainText } from './sanitize.js';
 
 // ---------------------------------------------------------------------------
@@ -213,10 +214,7 @@ export const pageSchema = yup.object({
     .test('reserved', 'This address belongs to another part of the site', (v) => !v || !RESERVED_ROOTS.includes(v.split('/')[0])),
   site: yup.string().oneOf([...SITES], 'Pick a website').default('main'),
   status: yup.string().oneOf(['draft', 'published'] as const).default('draft'),
-  seoTitle: text(70),
-  seoDescription: text(200),
-  ogImage: img(),
-  noindex: yup.boolean().default(false),
+  ...seoFieldShape,
   sections: yup.array(sectionSchema as unknown as yup.AnyObjectSchema).max(80, 'Use at most 80 sections').default([]),
 });
 

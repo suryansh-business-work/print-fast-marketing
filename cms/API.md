@@ -205,6 +205,25 @@ How pages are served: Nginx sends page URLs on print-fast.com and shop.print-fas
 The CMS answers published pages and gives a fast `404` for everything else, so Nginx falls back to the static site.
 Pages render inside the live site's header and footer. Drafts can be previewed at `/admin/preview/:id`.
 
+## SEO & GEO
+
+Pages, posts and URL overrides share `SeoFields = { seoTitle, seoDescription, seoKeywords, canonical, ogTitle, ogDescription, ogImage, noindex, nofollow, schemaJson }` (`server/src/lib/seoSchema.ts`). Empty values keep what the page was built with.
+
+| Method | Path | Body / query | Returns |
+| --- | --- | --- | --- |
+| GET / PUT | `/settings/seo` (permission `settings`) | `SeoSettings` | `{ seo }`: site name, title template, defaults, organization and local details, geo meta, verification, robots, llms.txt |
+| GET / PUT | `/settings/tracking` (permission `settings`) | `{ ga4Id, gtmId, googleAdsId, metaPixelId, openaiPixelId, linkedinPartnerId, snippets[] }` | `{ tracking }` |
+| GET | `/seo/overrides` (permission `pages` or `settings`) | `?site&search` | `{ items }` |
+| POST / PUT / DELETE | `/seo/overrides[/:id]` | `{ site, path, ...SeoFields }` | `{ item }`; `409` if the address already has one |
+| GET | `/seo/inspect` | `?site&path` | `{ live: { title, description, keywords, canonical, ogImage, robots }, override }` |
+
+How it's applied (`server/src/lib/seo.ts`). Every HTML page is processed on the server, so crawlers and AI assistants see the final tags without running JavaScript. That covers built-in pages listed in each site's sitemap, CMS pages and the blog.
+- **What the pass does:** applies the URL override or page fields and the title template, fills default description and share image, and adds `og:site_name`, `twitter:site`, verification and geo meta.
+- **Structured data:** replaces the Organization JSON-LD with the settings version. It also adds a WebSite SearchAction, WebPage, BreadcrumbList, FAQPage (from FAQ sections) and custom JSON-LD.
+- **Tracking:** injects one tracking loader. GA4 → analytics; GTM → analytics or marketing; Ads, Meta, OpenAI and LinkedIn → marketing; custom snippets by their category. Each tag starts only after the visitor accepts that category in the cookie banner (`pf-cookie-consent-v1`, `pf-cookie-change`), using Google Consent Mode v2.
+- **Files:** `/robots.txt` (AI crawler rules), `/llms.txt` (site summary, contact, pages, latest posts) and `/pages-sitemap.xml` (CMS-built pages) are generated per host.
+- **Timing:** changes apply within ~30 s, with no rebuild or deploy. `enabled: false` turns it all off, so pages and files are served exactly as built.
+
 ## Categories & tags — `/api/cms/taxonomies/:kind` (`kind` = `category` | `tag`, permission `blogs`)
 
 `GET /` → `{ items: { id, name, slug, description, count }[] }` · `POST /` `{ name, slug?, description? }` · `PUT /:id` (renames on every post, returns `updatedPosts`) · `DELETE /:id` (removes from posts).

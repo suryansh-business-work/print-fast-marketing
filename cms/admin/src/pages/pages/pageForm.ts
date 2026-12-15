@@ -1,7 +1,8 @@
 import * as yup from 'yup';
 import type { FieldValues, Path, UseFormSetError } from 'react-hook-form';
 import { ApiError } from '../../api/client';
-import type { CmsPage, PageStatus } from '../../types';
+import type { CmsPage, PageStatus, SeoFields } from '../../types';
+import { emptySeo, SEO_KEYS, seoFromApi, seoShape, seoToInput } from '../../components/seo/seoForm';
 import { htmlToText } from '../../utils/format';
 import { LIMITS, MAX_SECTIONS, normalizeSection, sectionToInput, SECTION_TYPES, type SectionForm, type SectionType } from './sections';
 
@@ -25,19 +26,15 @@ export function publicUrl(site: string, slug: string): string {
 /** Saved version of a page (draft or live) inside the real site, for signed-in admins. */
 export const previewUrl = (id: string) => `/admin/preview/${encodeURIComponent(id)}`;
 
-export interface PageForm {
+export interface PageForm extends SeoFields {
   title: string;
   site: SiteKey;
   slug: string;
   status: PageStatus;
-  seoTitle: string;
-  seoDescription: string;
-  ogImage: string;
-  noindex: boolean;
   sections: SectionForm[];
 }
 
-export const PAGE_LIMITS = { title: 160, slug: 160, seoTitle: 70, seoDescription: 200 };
+export const PAGE_LIMITS = { title: 160, slug: 160 };
 
 /** Path segments: lowercase kebab, '/' between, no leading/trailing slash. */
 export const PAGE_PATH = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*$/;
@@ -268,15 +265,12 @@ export const pageSchema = yup.object({
     .test('reserved', 'This address belongs to another part of the site', (v) => !v || !RESERVED_ROOTS.includes(v.split('/')[0])),
   site: yup.string().oneOf(['main', 'shop'], 'Pick a website').default('main'),
   status: yup.string().oneOf(['draft', 'published']).default('draft'),
-  seoTitle: text(PAGE_LIMITS.seoTitle),
-  seoDescription: text(PAGE_LIMITS.seoDescription),
-  ogImage: img(),
-  noindex: yup.boolean().default(false),
+  ...seoShape,
   sections: yup.array(sectionSchema as unknown as yup.AnyObjectSchema).max(MAX_SECTIONS, `Use at most ${MAX_SECTIONS} sections`).default([]),
 });
 
 export function emptyPage(): PageForm {
-  return { title: '', site: 'main', slug: '', status: 'draft', seoTitle: '', seoDescription: '', ogImage: '', noindex: false, sections: [] };
+  return { title: '', site: 'main', slug: '', status: 'draft', ...emptySeo(), sections: [] };
 }
 
 export function pageToForm(p: CmsPage): PageForm {
@@ -285,10 +279,7 @@ export function pageToForm(p: CmsPage): PageForm {
     site: p.site === 'shop' ? 'shop' : 'main',
     slug: p.slug ?? '',
     status: p.status,
-    seoTitle: p.seoTitle ?? '',
-    seoDescription: p.seoDescription ?? '',
-    ogImage: p.ogImage ?? '',
-    noindex: !!p.noindex,
+    ...seoFromApi(p),
     sections: (p.sections ?? []).map((s) => normalizeSection(s)).filter((s): s is SectionForm => !!s),
   };
 }
@@ -299,10 +290,7 @@ export function formToInput(v: PageForm) {
     site: v.site,
     slug: normalizeSlug(v.slug),
     status: v.status,
-    seoTitle: v.seoTitle.trim(),
-    seoDescription: v.seoDescription.trim(),
-    ogImage: v.ogImage.trim(),
-    noindex: !!v.noindex,
+    ...seoToInput(v),
     sections: v.sections.map(sectionToInput),
   };
 }
@@ -310,7 +298,7 @@ export function formToInput(v: PageForm) {
 /** "sections[2].items[0].title" -> "sections.2.items.0.title" */
 export const toFieldPath = (serverPath: string) => serverPath.replace(/\[(\d+)\]/g, '.$1');
 
-const TOP_FIELDS = ['title', 'site', 'slug', 'status', 'seoTitle', 'seoDescription', 'ogImage', 'noindex', 'sections'];
+const TOP_FIELDS: string[] = ['title', 'site', 'slug', 'status', ...SEO_KEYS, 'sections'];
 
 /**
  * Map server `details` onto the form. Returns the section indexes that got an

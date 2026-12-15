@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { pickSeo } from '../lib/seoSchema.js';
 import { Router } from 'express';
 import * as yup from 'yup';
 import { Page, serializePage, type PageDoc } from '../models/Page.js';
@@ -145,10 +146,7 @@ pagesRouter.post('/:id/duplicate', ah(async (req, res) => {
     site: src.site,
     slug,
     status: 'draft',
-    seoTitle: src.seoTitle,
-    seoDescription: src.seoDescription,
-    ogImage: src.ogImage,
-    noindex: src.noindex,
+    ...pickSeo(src.toObject() as Record<string, unknown>),
     // A copy is a new page: interactive blocks only work on the original's address.
     sections: (src.sections as Array<Record<string, unknown>>).filter((s) => !s.locked).map((s) => ({ ...s, id: newSectionId() })),
     source: null,

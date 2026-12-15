@@ -17,7 +17,7 @@ export interface AdminUser {
 
 export type PostStatus = 'draft' | 'published';
 
-export interface Post {
+export interface Post extends SeoFields {
   id: string;
   title: string;
   slug: string;
@@ -33,8 +33,6 @@ export interface Post {
   status: PostStatus;
   publishedAt: string | null;
   featured: boolean;
-  seoTitle: string;
-  seoDescription: string;
   readingMinutes: number;
   createdAt: string;
   updatedAt: string;
@@ -169,7 +167,7 @@ export interface DashboardData {
 
 export type PageStatus = 'draft' | 'published';
 
-export interface CmsPage {
+export interface CmsPage extends SeoFields {
   id: string;
   title: string;
   /** main = print-fast.com, shop = shop.print-fast.com */
@@ -181,10 +179,6 @@ export interface CmsPage {
   /** Set when imported from a built-in page: the CMS version replaces it once published. */
   source: { path: string; importedAt: string } | null;
   status: PageStatus;
-  seoTitle: string;
-  seoDescription: string;
-  ogImage: string;
-  noindex: boolean;
   /** Empty in list responses; use sectionCount there. */
   sections: Record<string, unknown>[];
   sectionCount: number;
@@ -275,4 +269,105 @@ export interface ConnectRequest {
   scopes: string[];
   permissions: Permission[];
   canApprove: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// SEO (per URL) and site-wide SEO / tracking settings
+// ---------------------------------------------------------------------------
+
+/** Shared by pages, posts and URL overrides (server lib/seoSchema.ts). */
+export interface SeoFields {
+  seoTitle: string;
+  seoDescription: string;
+  /** Comma separated. */
+  seoKeywords: string;
+  /** https URL or a path like /about-us/; '' = the page's own URL. */
+  canonical: string;
+  ogTitle: string;
+  ogDescription: string;
+  ogImage: string;
+  noindex: boolean;
+  nofollow: boolean;
+  /** JSON-LD: '' or a JSON object/array. */
+  schemaJson: string;
+}
+
+export type SiteKey = 'main' | 'shop';
+
+export interface SeoOverride extends SeoFields {
+  id: string;
+  site: SiteKey;
+  /** Normalised: /, /about-us/, /blog/category/x/. */
+  path: string;
+  updatedAt: string;
+}
+
+/** What the live page currently publishes. */
+export interface SeoLive {
+  title: string;
+  description: string;
+  canonical: string;
+  ogImage: string;
+  robots: string;
+  keywords: string;
+}
+
+export interface SeoInspect {
+  live: SeoLive | null;
+  override: SeoOverride | null;
+}
+
+export const ORG_TYPES = ['Organization', 'LocalBusiness', 'ProfessionalService', 'Store'] as const;
+export type OrgType = (typeof ORG_TYPES)[number];
+
+export interface SeoSettings {
+  enabled: boolean;
+  siteName: string;
+  titleTemplate: string;
+  defaultDescription: string;
+  defaultOgImage: string;
+  twitterHandle: string;
+  locale: string;
+  organization: {
+    type: OrgType;
+    name: string;
+    legalName: string;
+    url: string;
+    logo: string;
+    description: string;
+    phone: string;
+    email: string;
+    foundingDate: string;
+    priceRange: string;
+    sameAs: string[];
+    areaServed: string[];
+    openingHours: string[];
+    address: { street: string; city: string; region: string; postalCode: string; country: string };
+    geo: { lat: number | null; lng: number | null };
+  };
+  geoMeta: { enabled: boolean; region: string; placename: string };
+  verification: { google: string; bing: string; yandex: string; pinterest: string; facebook: string };
+  robots: { allowAiCrawlers: boolean; disallow: string[]; extra: string };
+  llms: { enabled: boolean; summary: string; extra: string };
+}
+
+export type SnippetCategory = 'necessary' | 'analytics' | 'marketing';
+
+export interface TrackingSnippet {
+  id: string;
+  name: string;
+  category: SnippetCategory;
+  placement: 'head' | 'bodyEnd';
+  html: string;
+  enabled: boolean;
+}
+
+export interface TrackingSettings {
+  ga4Id: string;
+  gtmId: string;
+  googleAdsId: string;
+  metaPixelId: string;
+  openaiPixelId: string;
+  linkedinPartnerId: string;
+  snippets: TrackingSnippet[];
 }

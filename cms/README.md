@@ -49,6 +49,12 @@ The CMS answers published pages from an in-memory index and returns a fast `404`
 If the CMS is down (`5xx`/timeout), Nginx also falls back to the static site.
 A published page is the live page's own HTML with `<main>` swapped, so the header, footer and CSS always match the deployed site.
 
+## SEO, GEO and tracking
+
+Settings → SEO & GEO and Settings → Tracking & pixels hold the site-wide values: business details for structured data and local search, verification codes, AI crawler rules, llms.txt, and GA4/GTM/Ads/Meta/OpenAI/LinkedIn IDs plus custom snippets.
+Each page, post and any other URL (via its SEO override) can change its own title, description, keywords, canonical, share tags, robots and JSON-LD.
+The CMS applies all of it server-side to every website and blog page (see [API.md](API.md#seo--geo)). Tags wait for cookie consent.
+
 ## AI connections (MCP)
 
 Settings → AI connections shows the server URL `https://print-fast.com/api/cms/mcp`.

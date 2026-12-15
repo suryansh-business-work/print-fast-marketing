@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { serializePage, type PageDoc } from '../models/Page.js';
 import { compose, fetchOriginal, originUrl } from './siteShell.js';
+import { applySeo } from './seo.js';
+import { pickSeo } from './seoSchema.js';
 import { videoEmbedUrl, type SiteKey } from './pageSchema.js';
 
 // ---------------------------------------------------------------------------
@@ -70,7 +72,7 @@ export async function renderPage(doc: PageDoc, opts: RenderOptions): Promise<str
 
   const canonical = originUrl(site, page.path);
   const description = page.seoDescription;
-  const title = page.seoTitle || `${page.title} | PrintFast`;
+  const title = page.seoTitle || page.title;
 
   let extraHead = head;
   if (opts.preview && opts.cmsOrigin) {
@@ -98,6 +100,17 @@ export async function renderPage(doc: PageDoc, opts: RenderOptions): Promise<str
     previewBanner: opts.preview
       ? PREVIEW_BANNER(page.status === 'published' ? 'Preview' : 'Preview of a draft', `${opts.cmsOrigin ?? ''}/admin/pages/${page.id}`)
       : null,
+  });
+  // Site-wide SEO & GEO (settings, structured data, tracking) and this page's own fields.
+  html = applySeo(html, {
+    site,
+    path: page.path,
+    fields: { ...pickSeo(page as unknown as Record<string, unknown>), seoTitle: title },
+    faqs: visible
+      .filter((s) => s.type === 'faq')
+      .flatMap((s) => ((s.items as Array<{ question: string; answer: string }>) ?? []).filter((q) => q.question && q.answer)),
+    modifiedAt: (page as { updatedAt?: string | Date }).updatedAt ? new Date((page as { updatedAt: string | Date }).updatedAt) : null,
+    preview: opts.preview || page.status !== 'published',
   });
   if (opts.preview) {
     html = html.replace(/<head([^>]*)>/i, `<head$1><base href="${config.siteOrigins[site]}/">`);

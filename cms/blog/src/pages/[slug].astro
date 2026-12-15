@@ -59,7 +59,17 @@ if (state === 'ok') {
   setCache(Astro, 'no-store');
 }
 
-const canonical = absolute(postPath(slug));
+const canonical = post?.canonical ? new URL(post.canonical, absolute('/')).href : absolute(postPath(slug));
+// Fields the shared <SEO> component doesn't cover: finished by the CMS's SEO pass (middleware.ts).
+Astro.locals.pfSeo = post
+  ? {
+      ogTitle: post.ogTitle ?? '',
+      ogDescription: post.ogDescription ?? '',
+      nofollow: !!post.nofollow,
+      noindex: !!post.noindex,
+      schemaJson: post.schemaJson ?? '',
+    }
+  : null;
 const published = post ? post.publishedAt ?? post.createdAt : undefined;
 const dateLabel = formatDate(published);
 const updatedLabel = post && formatDate(post.updatedAt) !== dateLabel ? formatDate(post.updatedAt) : '';
@@ -120,10 +130,11 @@ const schema = post
     title={post.seoTitle || post.title}
     description={description}
     canonical={canonical}
-    ogImage={post.coverImage ?? undefined}
+    ogImage={post.ogImage || post.coverImage || undefined}
     ogType="article"
+    noindex={!!post.noindex}
     author={authorNames || undefined}
-    keywords={post.tags.length ? post.tags : undefined}
+    keywords={post.seoKeywords ? post.seoKeywords.split(',').map((k) => k.trim()).filter(Boolean) : post.tags.length ? post.tags : undefined}
     publishedTime={published}
     modifiedTime={post.updatedAt}
     breadcrumbs={breadcrumbs}

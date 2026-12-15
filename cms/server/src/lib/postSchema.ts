@@ -1,4 +1,5 @@
 import * as yup from 'yup';
+import { seoFieldShape } from './seoSchema.js';
 import { slugify } from './text.js';
 
 export const RESERVED_POST_SLUGS = ['search', 'authors', 'author', 'archive', 'category', 'tag', 'cms-fragment', 'rss-xml', 'sitemap-xml', 'page'];
@@ -38,8 +39,7 @@ export const postSchema = yup.object({
     .transform((v, orig) => (orig === '' || orig == null ? null : v))
     .typeError('Enter a valid date'),
   featured: yup.boolean().default(false),
-  seoTitle: yup.string().trim().max(70, 'Keep the SEO title under 70 characters').default(''),
-  seoDescription: yup.string().trim().max(200, 'Keep the SEO description under 200 characters').default(''),
+  ...seoFieldShape,
 });
 
 export type PostInput = yup.InferType<typeof postSchema>;

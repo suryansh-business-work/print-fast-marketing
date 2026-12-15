@@ -39,9 +39,9 @@ import { useAuth } from '../../auth/AuthContext';
 import type { Post, PostStatus, PostsMeta } from '../../types';
 import { formatDateTime, slugify, timeAgo } from '../../utils/format';
 import { applyServerErrors, FORM_MODES } from '../../utils/forms';
-import { brand } from '../../theme';
 import AuthorPicker from './AuthorPicker';
 import CoverImageCard from './CoverImageCard';
+import SeoFieldsCard from '../../components/seo/SeoFieldsCard';
 import { emptyPost, formToInput, LIMITS, POST_FIELDS, postSchema, postToForm, type PostForm } from './postForm';
 
 function SectionCard({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
@@ -87,8 +87,7 @@ export default function PostEditorPage() {
   const title = useWatch({ control, name: 'title' });
   const slug = useWatch({ control, name: 'slug' });
   const excerpt = useWatch({ control, name: 'excerpt' });
-  const seoTitle = useWatch({ control, name: 'seoTitle' });
-  const seoDescription = useWatch({ control, name: 'seoDescription' });
+  const coverImage = useWatch({ control, name: 'coverImage' });
 
   // Load the post when editing.
   useEffect(() => {
@@ -460,34 +459,12 @@ export default function PostEditorPage() {
               </Stack>
             </SectionCard>
 
-            <SectionCard title="SEO">
-              <Stack spacing={2}>
-                <FormTextField control={control} name="seoTitle" label="SEO title" counter={LIMITS.seoTitle} placeholder={title || 'Defaults to the post title'} />
-                <FormTextField
-                  control={control}
-                  name="seoDescription"
-                  label="SEO description"
-                  multiline
-                  minRows={3}
-                  counter={LIMITS.seoDescription}
-                  placeholder={excerpt || 'Defaults to the excerpt'}
-                />
-                <Box sx={{ p: 2, borderRadius: 2.5, bgcolor: brand.ink50, border: `1px solid ${brand.ink100}` }}>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                    Search preview
-                  </Typography>
-                  <Typography sx={{ fontSize: 13, color: '#1a7f37', mt: 0.5 }} noWrap>
-                    print-fast.com › blog › {slug || 'slug'}
-                  </Typography>
-                  <Typography sx={{ fontSize: 18, color: '#1a0dab', lineHeight: 1.3 }} noWrap>
-                    {seoTitle || title || 'Post title'}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                    {seoDescription || excerpt || 'The excerpt or SEO description appears here.'}
-                  </Typography>
-                </Box>
-              </Stack>
-            </SectionCard>
+            <SeoFieldsCard
+              control={control}
+              url={{ host: 'print-fast.com', path: `/blog/${slug || 'your-post'}/` }}
+              fallback={{ title, description: excerpt, image: coverImage }}
+              imageFallbackLabel="the cover image"
+            />
           </Stack>
         </Grid>
       </Grid>

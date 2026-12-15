@@ -87,10 +87,7 @@ const pageBody = (p: Json) => ({
   slug: p.slug,
   site: p.site,
   status: p.status,
-  seoTitle: p.seoTitle ?? '',
-  seoDescription: p.seoDescription ?? '',
-  ogImage: p.ogImage ?? '',
-  noindex: !!p.noindex,
+  ...seoOf(p),
   sections: p.sections ?? [],
 });
 
@@ -108,9 +105,11 @@ const postBody = (p: Json) => ({
   status: p.status,
   publishedAt: p.publishedAt ?? null,
   featured: !!p.featured,
-  seoTitle: p.seoTitle ?? '',
-  seoDescription: p.seoDescription ?? '',
+  ...seoOf(p),
 });
+
+const SEO_KEYS = ['seoTitle', 'seoDescription', 'seoKeywords', 'canonical', 'ogTitle', 'ogDescription', 'ogImage', 'noindex', 'nofollow', 'schemaJson'] as const;
+const seoOf = (p: Json) => Object.fromEntries(SEO_KEYS.map((k) => [k, p[k] ?? (k === 'noindex' || k === 'nofollow' ? false : '')]));
 
 const getPage = async (t: string, id: string) => (await call(t, 'GET', `/pages/${encodeURIComponent(id)}`)).page as Json;
 const putPage = async (t: string, page: Json, changes: Json) =>
@@ -166,6 +165,14 @@ async function download(url: string): Promise<{ data: Blob; name: string }> {
   throw new Error('Too many redirects');
 }
 
+function deepMerge(a: Json, b: Json): Json {
+  const out: Json = { ...a };
+  for (const [k, v] of Object.entries(b ?? {})) {
+    out[k] = v && typeof v === 'object' && !Array.isArray(v) && a?.[k] && typeof a[k] === 'object' && !Array.isArray(a[k]) ? deepMerge(a[k], v) : v;
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Reference text the model can read before building pages.
 // ---------------------------------------------------------------------------
@@ -184,6 +191,7 @@ Links: a site path like /contact-us/ or a full https:// URL. Images: a /media/..
 - html: label, html (cleaned HTML using the site's Tailwind classes). Only in imported pages; locked html sections are interactive parts of the original page and can't be changed.
 
 Pages: site "main" (print-fast.com) or "shop" (shop.print-fast.com); slug "" is the home page, otherwise like "services/yard-signs". New pages start as drafts: check previewUrl, then publish_page. To change a page that already exists on the website (not built in the CMS), call import_site_page first: it makes an editable copy that replaces the original when published; deleting the copy restores the original.
+SEO: pages and posts take seoTitle, seoDescription, seoKeywords, canonical, ogTitle, ogDescription, ogImage, noindex, nofollow, schemaJson. Built-in website pages and blog listings: get_url_seo / set_url_seo. Site-wide: get_seo_settings / update_seo_settings. FAQ sections automatically produce FAQPage structured data.
 Blog posts: content is HTML; categories/tags are names (created on save); authors are author ids or names (up to 5). Recommended cover image: 1600x900 (16:9), at least 1200x630, JPG/WebP under 500 KB.`;
 
 const sectionInput = z
@@ -192,8 +200,16 @@ const sectionInput = z
   .describe('A section object. Read the "section_reference" tool for the fields of each type.');
 
 const seoFields = {
-  seoTitle: z.string().max(70).optional(),
-  seoDescription: z.string().max(200).optional(),
+  seoTitle: z.string().max(70).optional().describe('Search result title (the site name is added automatically)'),
+  seoDescription: z.string().max(200).optional().describe('Meta description, ideally 70-160 characters'),
+  seoKeywords: z.string().max(300).optional().describe('Comma separated'),
+  canonical: z.string().optional().describe('Canonical URL or path; leave empty for the page itself'),
+  ogTitle: z.string().max(95).optional(),
+  ogDescription: z.string().max(200).optional(),
+  ogImage: z.string().optional().describe('Social share image, 1200x630'),
+  noindex: z.boolean().optional(),
+  nofollow: z.boolean().optional(),
+  schemaJson: z.string().optional().describe('Extra JSON-LD (object or array) added to the page'),
 };
 
 // ---------------------------------------------------------------------------
@@ -273,8 +289,6 @@ export function buildMcpServer(token: string) {
     site: z.enum(SITES).default('main'),
     status: z.enum(['draft', 'published']).default('draft'),
     ...seoFields,
-    ogImage: z.string().optional(),
-    noindex: z.boolean().optional(),
     sections: z.array(sectionInput).max(80).default([]),
   }, async (a) => {
     const page = (await call(t, 'POST', '/pages', { ...a, sections: withIds(a.sections as Json[]) })).page;
@@ -288,8 +302,6 @@ export function buildMcpServer(token: string) {
     site: z.enum(SITES).optional(),
     status: z.enum(['draft', 'published']).optional(),
     ...seoFields,
-    ogImage: z.string().optional(),
-    noindex: z.boolean().optional(),
     sections: z.array(sectionInput).max(80).optional(),
   }, async ({ id, ...changes }) => {
     const page = await getPage(t, id);
@@ -490,6 +502,51 @@ export function buildMcpServer(token: string) {
   tool('delete_author', { title: 'Delete an author', description: 'Delete an author and remove them from their posts. Confirm with the user first.', destructive: true }, { id: z.string() }, async (a) =>
     ok(await call(t, 'DELETE', `/authors/${encodeURIComponent(a.id)}`)),
   );
+
+  // --- SEO & GEO ---------------------------------------------------------------------
+  tool('get_url_seo', { title: 'SEO of any page address', description: 'Current title, description and social tags of a page on the website (as built), plus its SEO override if one is set. Works for built-in pages and blog listings; CMS pages and posts have their own SEO fields.', readOnly: true }, {
+    site: z.enum(SITES).default('main'),
+    path: z.string().describe('e.g. "/about-us/" or "/"'),
+  }, async (a) => ok(await call(t, 'GET', `/seo/inspect${qs(a)}`)));
+
+  tool('set_url_seo', { title: 'Set SEO of a page address', description: 'Override the SEO title, description, social tags, robots or structured data of any page address (built-in website pages, blog listings). Fields left out stay as they are; empty strings fall back to what the page was built with. Applies within a minute, no redeploy.' }, {
+    site: z.enum(SITES).default('main'),
+    path: z.string(),
+    ...seoFields,
+  }, async ({ site, path, ...fields }) => {
+    const current = (await call(t, 'GET', `/seo/inspect${qs({ site, path })}`)).override as Json | null;
+    const body = { site, path, ...(current ? seoOf(current) : {}), ...Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) };
+    const res = current
+      ? await call(t, 'PUT', `/seo/overrides/${current.id}`, body)
+      : await call(t, 'POST', '/seo/overrides', body);
+    return ok(res.item, 'Saved. It applies to the live page within about a minute.');
+  });
+
+  tool('reset_url_seo', { title: 'Reset SEO of a page address', description: 'Remove an SEO override so the page uses what it was built with.', destructive: true }, {
+    site: z.enum(SITES).default('main'),
+    path: z.string(),
+  }, async (a) => {
+    const current = (await call(t, 'GET', `/seo/inspect${qs(a)}`)).override as Json | null;
+    if (!current) return ok({ ok: true }, 'There was no override for this address.');
+    return ok(await call(t, 'DELETE', `/seo/overrides/${current.id}`));
+  });
+
+  tool('list_url_seo', { title: 'List SEO overrides', description: 'Every page address with custom SEO.', readOnly: true }, {
+    site: z.enum(SITES).optional(),
+    search: z.string().optional(),
+  }, async (a) => ok(await call(t, 'GET', `/seo/overrides${qs(a)}`)));
+
+  tool('get_seo_settings', { title: 'Site-wide SEO & GEO settings', description: 'Site name, title template, business details used for structured data and local SEO, verification codes, robots/AI crawler rules and llms.txt.', readOnly: true }, {}, async () =>
+    ok(await call(t, 'GET', '/settings/seo')),
+  );
+
+  tool('update_seo_settings', { title: 'Update site-wide SEO & GEO settings', description: 'Change site-wide SEO settings. Pass only the parts to change; they are merged into the current settings. Needs the settings permission. Confirm with the user first.' }, {
+    changes: z.record(z.any()).describe('Partial settings object, same shape as get_seo_settings returns'),
+  }, async (a) => {
+    const current = (await call(t, 'GET', '/settings/seo')).seo as Json;
+    const merged = deepMerge(current, a.changes);
+    return ok(await call(t, 'PUT', '/settings/seo', merged), 'Saved.');
+  });
 
   // --- media ---------------------------------------------------------------------
   tool('list_media', { title: 'List media', description: 'Files in the media library (images, audio, video, PDFs). Use their url in pages and posts.', readOnly: true }, {

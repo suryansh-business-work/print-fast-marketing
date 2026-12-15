@@ -10,6 +10,8 @@ import { sendMail } from '../lib/mailer.js';
 import { testEmail } from '../lib/emails.js';
 import { diskStats, dirUsage } from '../lib/uploads.js';
 import { config } from '../config.js';
+import { invalidateSeo, loadSeoState } from '../lib/seo.js';
+import { seoSettingsSchema, trackingSchema } from '../lib/seoSchema.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 
 export const settingsRouter = Router();
@@ -17,6 +19,32 @@ settingsRouter.use(requireAuth, requirePermission('settings'));
 
 settingsRouter.get('/', ah(async (_req, res) => {
   res.json({ settings: serializeSettings(await getSettingsDoc()) });
+}));
+
+// --- SEO & GEO, tracking (applied to every site page by lib/seo.ts) --------------
+settingsRouter.get('/seo', ah(async (_req, res) => {
+  res.json({ seo: (await loadSeoState(true)).seo });
+}));
+settingsRouter.put('/seo', ah(async (req, res) => {
+  const seo = await validate(seoSettingsSchema, req.body);
+  const s = await getSettingsDoc();
+  s.set('seo', seo);
+  s.markModified('seo');
+  await s.save();
+  await invalidateSeo();
+  res.json({ seo: (await loadSeoState()).seo });
+}));
+settingsRouter.get('/tracking', ah(async (_req, res) => {
+  res.json({ tracking: (await loadSeoState(true)).tracking });
+}));
+settingsRouter.put('/tracking', ah(async (req, res) => {
+  const tracking = await validate(trackingSchema, req.body);
+  const s = await getSettingsDoc();
+  s.set('tracking', tracking);
+  s.markModified('tracking');
+  await s.save();
+  await invalidateSeo();
+  res.json({ tracking: (await loadSeoState()).tracking });
 }));
 
 settingsRouter.put('/general', ah(async (req, res) => {

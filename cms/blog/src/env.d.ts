@@ -9,6 +9,13 @@ interface ImportMetaEnv {
   readonly PUBLIC_ROAS_API_URL?: string;
 }
 
+declare namespace App {
+  interface Locals {
+    /** Per-page SEO fields for the CMS's server-side SEO pass (see middleware.ts). */
+    pfSeo?: Record<string, string | boolean> | null;
+  }
+}
+
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }

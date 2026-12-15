@@ -49,6 +49,14 @@ export interface Post {
   featured: boolean;
   seoTitle: string;
   seoDescription: string;
+  seoKeywords?: string;
+  canonical?: string;
+  ogTitle?: string;
+  ogDescription?: string;
+  ogImage?: string;
+  noindex?: boolean;
+  nofollow?: boolean;
+  schemaJson?: string;
   readingMinutes: number;
   createdAt: string;
   updatedAt: string;

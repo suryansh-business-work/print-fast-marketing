@@ -1,19 +1,37 @@
-import { useMemo, useRef, useState } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
-import { Box, Button, IconButton, InputBase, List, ListItemButton, ListItemIcon, ListItemText, Tooltip, Typography } from '@mui/material';
-import { alpha } from '@mui/material/styles';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { NavLink, matchPath, useLocation, useNavigate } from 'react-router-dom';
+import {
+  Box,
+  Button,
+  Collapse,
+  IconButton,
+  InputBase,
+  List,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  MenuItem,
+  MenuList,
+  Paper,
+  Popper,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { alpha, type SxProps, type Theme } from '@mui/material/styles';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import SearchIcon from '@mui/icons-material/Search';
 import CloseIcon from '@mui/icons-material/Close';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import KeyboardDoubleArrowLeftIcon from '@mui/icons-material/KeyboardDoubleArrowLeft';
 import KeyboardDoubleArrowRightIcon from '@mui/icons-material/KeyboardDoubleArrowRight';
 import { useAuth } from '../auth/AuthContext';
 import Logo from '../components/Logo';
 import { brand } from '../theme';
-import { NAV_ITEMS } from './navItems';
+import { isGroup, NAV_ITEMS, type NavGroupItem, type NavItem, type NavLinkItem } from './navItems';
 
 export const SIDEBAR_COLLAPSED_WIDTH = 76;
 export const SIDEBAR_COLLAPSED_KEY = 'pf-sidebar-collapsed';
+const GROUPS_KEY = 'pf-sidebar-groups';
 
 export interface SidebarProps {
   onNavigate?: () => void;
@@ -23,19 +41,279 @@ export interface SidebarProps {
   onToggleCollapse?: () => void;
 }
 
+const srOnly = { border: 0, clip: 'rect(0 0 0 0)', height: '1px', margin: '-1px', overflow: 'hidden', padding: 0, position: 'absolute', whiteSpace: 'nowrap', width: '1px' } as const;
+
+const isActive = (item: NavLinkItem, pathname: string) => !!matchPath({ path: item.to, end: !!item.end }, pathname);
+
+function readGroups(): Record<string, boolean> {
+  try {
+    const v = JSON.parse(localStorage.getItem(GROUPS_KEY) || '{}');
+    return v && typeof v === 'object' ? (v as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Shared look of a top-level or nested nav row. */
+const rowSx = (collapsed: boolean, nested = false): SxProps<Theme> => ({
+  position: 'relative',
+  borderRadius: 2.5,
+  mb: 0.5,
+  justifyContent: collapsed ? 'center' : 'flex-start',
+  px: collapsed ? 1 : 2,
+  pl: collapsed ? 1 : nested ? 4.5 : 2,
+  py: nested ? 0.6 : undefined,
+  color: alpha('#fff', 0.78),
+  '& .MuiListItemIcon-root': { color: alpha('#fff', 0.6), minWidth: collapsed ? 0 : nested ? 34 : 40 },
+  '&:hover': { bgcolor: alpha('#fff', 0.06), color: '#fff' },
+  '&.Mui-focusVisible': { outline: '2px solid #fff', outlineOffset: -2 },
+  '&.active, &.group-active': {
+    bgcolor: alpha('#fff', 0.1),
+    color: '#fff',
+    '& .MuiListItemIcon-root': { color: brand.red },
+    '&::before': {
+      content: '""',
+      position: 'absolute',
+      left: collapsed ? -8 : -12,
+      top: 8,
+      bottom: 8,
+      width: 4,
+      borderRadius: '0 4px 4px 0',
+      bgcolor: brand.red,
+    },
+  },
+});
+
+/** Mini-mode group: hover or focus opens a flyout menu with the children. */
+function GroupFlyout({ group, active, onNavigate }: { group: NavGroupItem; active: boolean; onNavigate: () => void }) {
+  const [open, setOpen] = useState(false);
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLUListElement>(null);
+  const closeTimer = useRef<number | undefined>(undefined);
+  const menuId = `nav-flyout-${group.id}`;
+
+  const cancelClose = () => window.clearTimeout(closeTimer.current);
+  const show = () => {
+    cancelClose();
+    setOpen(true);
+  };
+  const hideSoon = () => {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => setOpen(false), 160);
+  };
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
+
+  const focusFirst = () => {
+    setOpen(true);
+    // The popper mounts on open; focus once it is in the DOM.
+    requestAnimationFrame(() => menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
+  };
+
+  return (
+    <Box
+      component="li"
+      sx={{ listStyle: 'none' }}
+      onMouseEnter={show}
+      onMouseLeave={hideSoon}
+      onBlur={(e: React.FocusEvent) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
+      }}
+    >
+      <Box ref={anchorRef}>
+        <ListItemButton
+          className={active ? 'group-active' : undefined}
+          aria-label={group.label}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? menuId : undefined}
+          onFocus={(e) => {
+            if (e.currentTarget.matches(':focus-visible')) show();
+          }}
+          onClick={focusFirst}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+              e.preventDefault();
+              focusFirst();
+            } else if (e.key === 'Escape') {
+              setOpen(false);
+            }
+          }}
+          sx={rowSx(true)}
+        >
+          <ListItemIcon>{group.icon}</ListItemIcon>
+        </ListItemButton>
+      </Box>
+      <Popper
+        open={open}
+        anchorEl={anchorRef.current}
+        placement="right-start"
+        disablePortal
+        popperOptions={{ strategy: 'fixed' }}
+        modifiers={[{ name: 'offset', options: { offset: [0, 8] } }]}
+        sx={{ zIndex: (t) => t.zIndex.drawer + 2 }}
+      >
+        <Paper elevation={8} onMouseEnter={show} onMouseLeave={hideSoon} sx={{ minWidth: 210, py: 0.5, bgcolor: brand.navyDeep, color: '#fff', border: `1px solid ${alpha('#fff', 0.15)}` }}>
+          <Typography id={`${menuId}-label`} sx={{ px: 2, pt: 1, pb: 0.5, fontSize: 11, letterSpacing: '0.12em', textTransform: 'uppercase', color: alpha('#fff', 0.72), fontWeight: 700 }}>
+            {group.label}
+          </Typography>
+          <MenuList
+            id={menuId}
+            ref={menuRef}
+            aria-labelledby={`${menuId}-label`}
+            dense
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' || e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setOpen(false);
+                anchorRef.current?.querySelector<HTMLElement>('[aria-haspopup]')?.focus();
+              } else if (e.key === 'Tab') {
+                setOpen(false);
+              }
+            }}
+          >
+            {group.children.map((child) => (
+              <MenuItem
+                key={child.to}
+                component={NavLink}
+                to={child.to}
+                end={child.end}
+                onClick={() => {
+                  setOpen(false);
+                  onNavigate();
+                }}
+                sx={{
+                  gap: 1.5,
+                  py: 1,
+                  color: alpha('#fff', 0.85),
+                  '& svg': { fontSize: 20, color: alpha('#fff', 0.6) },
+                  '&:hover, &.Mui-focusVisible': { bgcolor: alpha('#fff', 0.1), color: '#fff' },
+                  '&.active': { color: '#fff', fontWeight: 700, '& svg': { color: brand.red } },
+                }}
+              >
+                {child.icon}
+                {child.label}
+              </MenuItem>
+            ))}
+          </MenuList>
+        </Paper>
+      </Popper>
+    </Box>
+  );
+}
+
 export default function Sidebar({ onNavigate, collapsed = false, onToggleCollapse }: SidebarProps) {
   const { can } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [query, setQuery] = useState('');
+  const [groupsOpen, setGroupsOpen] = useState<Record<string, boolean>>(readGroups);
   const searchRef = useRef<HTMLInputElement>(null);
-  const allowed = useMemo(() => NAV_ITEMS.filter((item) => !item.any || item.any.some(can)), [can]);
+
+  // Permissions are per link; a group shows when any child is visible.
+  const allowed = useMemo(() => {
+    const ok = (i: NavLinkItem) => !i.any || i.any.some(can);
+    return NAV_ITEMS.flatMap<NavItem>((item) => {
+      if (!isGroup(item)) return ok(item) ? [item] : [];
+      const children = item.children.filter(ok);
+      return children.length ? [{ ...item, children }] : [];
+    });
+  }, [can]);
+
   const needle = collapsed ? '' : query.trim().toLowerCase();
-  const items = needle ? allowed.filter((i) => i.label.toLowerCase().includes(needle)) : allowed;
+  const items = useMemo(() => {
+    if (!needle) return allowed;
+    return allowed.flatMap<NavItem>((item) => {
+      if (!isGroup(item)) return item.label.toLowerCase().includes(needle) ? [item] : [];
+      if (item.label.toLowerCase().includes(needle)) return [item];
+      const children = item.children.filter((c) => c.label.toLowerCase().includes(needle));
+      return children.length ? [{ ...item, children }] : [];
+    });
+  }, [allowed, needle]);
+  const leaves = items.flatMap((i) => (isGroup(i) ? i.children : [i]));
+
+  const setGroup = useCallback((id: string, open: boolean) => {
+    setGroupsOpen((prev) => {
+      if (prev[id] === open) return prev;
+      const next = { ...prev, [id]: open };
+      localStorage.setItem(GROUPS_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  // Opening a page inside a group expands that group.
+  useEffect(() => {
+    for (const item of NAV_ITEMS) {
+      if (isGroup(item) && item.children.some((c) => isActive(c, pathname))) setGroup(item.id, true);
+    }
+  }, [pathname, setGroup]);
+
+  const done = () => {
+    setQuery('');
+    onNavigate?.();
+  };
 
   const go = (to: string) => {
-    setQuery('');
     navigate(to);
-    onNavigate?.();
+    done();
+  };
+
+  const renderLink = (item: NavLinkItem, nested = false) => {
+    const button = (
+      <ListItemButton
+        component={NavLink}
+        to={item.to}
+        end={item.end}
+        onClick={done}
+        aria-label={collapsed ? item.label : undefined}
+        sx={rowSx(collapsed, nested)}
+      >
+        <ListItemIcon sx={nested ? { '& svg': { fontSize: 20 } } : undefined}>{item.icon}</ListItemIcon>
+        {!collapsed && <ListItemText primary={item.label} slotProps={{ primary: { sx: { fontWeight: 600, fontSize: nested ? 14 : 14.5 } } }} />}
+      </ListItemButton>
+    );
+    return (
+      <Box component="li" key={item.to} sx={{ listStyle: 'none' }}>
+        {collapsed ? (
+          <Tooltip title={item.label} placement="right">
+            {button}
+          </Tooltip>
+        ) : (
+          button
+        )}
+      </Box>
+    );
+  };
+
+  const renderGroup = (group: NavGroupItem) => {
+    const active = group.children.some((c) => isActive(c, pathname));
+    if (collapsed) return <GroupFlyout key={group.id} group={group} active={active} onNavigate={() => onNavigate?.()} />;
+    const open = needle ? true : !!groupsOpen[group.id];
+    const listId = `nav-group-${group.id}`;
+    return (
+      <Box component="li" key={group.id} sx={{ listStyle: 'none' }}>
+        <ListItemButton
+          id={`${listId}-button`}
+          className={active && !open ? 'group-active' : undefined}
+          aria-expanded={open}
+          aria-controls={listId}
+          onClick={() => setGroup(group.id, !groupsOpen[group.id])}
+          disabled={!!needle}
+          sx={[rowSx(false) as object, { '&.Mui-disabled': { opacity: 1 } }]}
+        >
+          <ListItemIcon sx={active ? { color: `${brand.red} !important` } : undefined}>{group.icon}</ListItemIcon>
+          <ListItemText primary={group.label} slotProps={{ primary: { sx: { fontWeight: 600, fontSize: 14.5, color: active ? '#fff' : undefined } } }} />
+          <ExpandMoreIcon
+            aria-hidden
+            sx={{ fontSize: 20, color: alpha('#fff', 0.7), transition: 'transform 150ms', transform: open ? 'rotate(180deg)' : 'none', display: needle ? 'none' : undefined }}
+          />
+        </ListItemButton>
+        <Collapse in={open} timeout="auto">
+          <List id={listId} component="ul" disablePadding aria-labelledby={`${listId}-button`}>
+            {group.children.map((child) => renderLink(child, true))}
+          </List>
+        </Collapse>
+      </Box>
+    );
   };
 
   return (
@@ -90,9 +368,9 @@ export default function Sidebar({ onNavigate, collapsed = false, onToggleCollaps
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && items[0]) {
+                if (e.key === 'Enter' && leaves[0]) {
                   e.preventDefault();
-                  go(items[0].to);
+                  go(leaves[0].to);
                 } else if (e.key === 'Escape' && query) {
                   e.preventDefault();
                   e.stopPropagation();
@@ -109,11 +387,11 @@ export default function Sidebar({ onNavigate, collapsed = false, onToggleCollaps
               </IconButton>
             )}
           </Box>
-          <Box id="sidebar-search-help" sx={{ border: 0, clip: 'rect(0 0 0 0)', height: '1px', margin: '-1px', overflow: 'hidden', padding: 0, position: 'absolute', whiteSpace: 'nowrap', width: '1px' }}>
+          <Box id="sidebar-search-help" sx={srOnly}>
             Filters the menu. Enter opens the first match, Escape clears.
           </Box>
-          <Box aria-live="polite" sx={{ border: 0, clip: 'rect(0 0 0 0)', height: '1px', margin: '-1px', overflow: 'hidden', padding: 0, position: 'absolute', whiteSpace: 'nowrap', width: '1px' }}>
-            {needle ? `${items.length} menu item${items.length === 1 ? '' : 's'} found` : ''}
+          <Box aria-live="polite" sx={srOnly}>
+            {needle ? `${leaves.length} menu item${leaves.length === 1 ? '' : 's'} found` : ''}
           </Box>
         </Box>
       )}
@@ -123,61 +401,16 @@ export default function Sidebar({ onNavigate, collapsed = false, onToggleCollaps
           Content manager
         </Typography>
       )}
-      <List id="sidebar-nav" component="nav" aria-label="Main" sx={{ px: collapsed ? 1 : 1.5, flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
-        {items.length === 0 && (
-          <Typography sx={{ px: 1.5, py: 1, fontSize: 14, color: alpha('#fff', 0.78) }}>No menu items match “{query}”.</Typography>
-        )}
-        {items.map((item) => {
-          const button = (
-            <ListItemButton
-              key={item.to}
-              component={NavLink}
-              to={item.to}
-              end={item.end}
-              onClick={() => {
-                setQuery('');
-                onNavigate?.();
-              }}
-              aria-label={collapsed ? item.label : undefined}
-              sx={{
-                position: 'relative',
-                borderRadius: 2.5,
-                mb: 0.5,
-                justifyContent: collapsed ? 'center' : 'flex-start',
-                px: collapsed ? 1 : 2,
-                color: alpha('#fff', 0.78),
-                '& .MuiListItemIcon-root': { color: alpha('#fff', 0.6), minWidth: collapsed ? 0 : 40 },
-                '&:hover': { bgcolor: alpha('#fff', 0.06), color: '#fff' },
-                '&.active': {
-                  bgcolor: alpha('#fff', 0.1),
-                  color: '#fff',
-                  '& .MuiListItemIcon-root': { color: brand.red },
-                  '&::before': {
-                    content: '""',
-                    position: 'absolute',
-                    left: collapsed ? -8 : -12,
-                    top: 8,
-                    bottom: 8,
-                    width: 4,
-                    borderRadius: '0 4px 4px 0',
-                    bgcolor: brand.red,
-                  },
-                },
-              }}
-            >
-              <ListItemIcon>{item.icon}</ListItemIcon>
-              {!collapsed && <ListItemText primary={item.label} slotProps={{ primary: { sx: { fontWeight: 600, fontSize: 14.5 } } }} />}
-            </ListItemButton>
-          );
-          return collapsed ? (
-            <Tooltip key={item.to} title={item.label} placement="right">
-              {button}
-            </Tooltip>
-          ) : (
-            button
-          );
-        })}
-      </List>
+      <Box component="nav" aria-label="Main" sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
+        <List id="sidebar-nav" component="ul" sx={{ px: collapsed ? 1 : 1.5, pt: 0 }}>
+          {items.length === 0 && (
+            <Box component="li" sx={{ listStyle: 'none' }}>
+              <Typography sx={{ px: 1.5, py: 1, fontSize: 14, color: alpha('#fff', 0.78) }}>No menu items match “{query}”.</Typography>
+            </Box>
+          )}
+          {items.map((item) => (isGroup(item) ? renderGroup(item) : renderLink(item)))}
+        </List>
+      </Box>
       <Box sx={{ p: collapsed ? 1 : 2, display: 'grid', gap: 1 }}>
         {collapsed ? (
           <Tooltip title="View blog" placement="right">

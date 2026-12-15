@@ -1,8 +1,9 @@
 import * as yup from 'yup';
-import type { Post, PostAuthor, PostInput, PostStatus } from '../../types';
+import type { Post, PostAuthor, PostInput, PostStatus, SeoFields } from '../../types';
+import { emptySeo, SEO_KEYS, seoFromApi, seoShape, seoToInput } from '../../components/seo/seoForm';
 import { htmlToText, isoToLocalInput, localInputToIso } from '../../utils/format';
 
-export interface PostForm {
+export interface PostForm extends SeoFields {
   title: string;
   slug: string;
   excerpt: string;
@@ -16,8 +17,6 @@ export interface PostForm {
   status: PostStatus;
   publishedAt: string; // datetime-local value, '' = not set
   featured: boolean;
-  seoTitle: string;
-  seoDescription: string;
 }
 
 export const POST_FIELDS: (keyof PostForm)[] = [
@@ -33,11 +32,10 @@ export const POST_FIELDS: (keyof PostForm)[] = [
   'status',
   'publishedAt',
   'featured',
-  'seoTitle',
-  'seoDescription',
+  ...SEO_KEYS,
 ];
 
-export const LIMITS = { title: 160, excerpt: 300, seoTitle: 60, seoDescription: 160, coverImageAlt: 200, author: 80, authors: 5 };
+export const LIMITS = { title: 160, excerpt: 300, coverImageAlt: 200, author: 80, authors: 5 };
 
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -78,8 +76,7 @@ export const postSchema: yup.ObjectSchema<PostForm> = yup.object({
     .defined()
     .test('valid-date', 'Enter a valid date and time', (v) => !v || !Number.isNaN(new Date(v).getTime())),
   featured: yup.boolean().defined(),
-  seoTitle: yup.string().defined().max(LIMITS.seoTitle, `SEO title can be at most ${LIMITS.seoTitle} characters`),
-  seoDescription: yup.string().defined().max(LIMITS.seoDescription, `SEO description can be at most ${LIMITS.seoDescription} characters`),
+  ...seoShape,
 });
 
 export function emptyPost(authors: PostAuthor[] = []): PostForm {
@@ -96,8 +93,7 @@ export function emptyPost(authors: PostAuthor[] = []): PostForm {
     status: 'draft',
     publishedAt: '',
     featured: false,
-    seoTitle: '',
-    seoDescription: '',
+    ...emptySeo(),
   };
 }
 
@@ -115,8 +111,7 @@ export function postToForm(p: Post): PostForm {
     status: p.status,
     publishedAt: isoToLocalInput(p.publishedAt),
     featured: !!p.featured,
-    seoTitle: p.seoTitle ?? '',
-    seoDescription: p.seoDescription ?? '',
+    ...seoFromApi(p),
   };
 }
 
@@ -136,7 +131,6 @@ export function formToInput(v: PostForm): PostInput {
     status: v.status,
     publishedAt: localInputToIso(v.publishedAt),
     featured: v.featured,
-    seoTitle: v.seoTitle.trim(),
-    seoDescription: v.seoDescription.trim(),
+    ...seoToInput(v),
   };
 }

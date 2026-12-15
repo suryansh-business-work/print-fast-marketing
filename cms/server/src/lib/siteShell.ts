@@ -27,10 +27,10 @@ const cache = new Map<string, { at: number; html: string | null }>();
 export const originUrl = (site: SiteKey, path: string) => `${config.siteOrigins[site]}${path}`;
 
 /** The hand-built page's HTML, or null if the site has no page there. */
-export async function fetchOriginal(site: SiteKey, path: string, fresh = false): Promise<string | null> {
+export async function fetchOriginal(site: SiteKey, path: string, fresh = false, maxAgeMs = TTL_MS): Promise<string | null> {
   const key = `${site}:${path}`;
   const hit = cache.get(key);
-  if (!fresh && hit && Date.now() - hit.at < TTL_MS) return hit.html;
+  if (!fresh && hit && Date.now() - hit.at < maxAgeMs) return hit.html;
   let html: string | null = null;
   try {
     const res = await fetch(originUrl(site, path), {

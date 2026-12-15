@@ -13,7 +13,6 @@ import {
   Dialog,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
   Grid,
   IconButton,
   InputAdornment,
@@ -23,7 +22,6 @@ import {
   ListItemText,
   MenuItem,
   Stack,
-  Switch,
   TextField,
   Tooltip,
   Typography,
@@ -36,7 +34,7 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import UnfoldLessIcon from '@mui/icons-material/UnfoldLess';
 import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
 import FormTextField from '../../components/FormTextField';
-import ImageField from '../../components/ImageField';
+import SeoFieldsCard from '../../components/seo/SeoFieldsCard';
 import StatusChip from '../../components/StatusChip';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import LoadingScreen from '../../components/LoadingScreen';
@@ -114,8 +112,6 @@ export default function PageEditorPage() {
   const title = useWatch({ control, name: 'title' });
   const slug = useWatch({ control, name: 'slug' });
   const site = useWatch({ control, name: 'site' });
-  const seoTitle = useWatch({ control, name: 'seoTitle' });
-  const seoDescription = useWatch({ control, name: 'seoDescription' });
 
   useEffect(() => {
     bypassBlock.current = false;
@@ -558,45 +554,7 @@ export default function PageEditorPage() {
               </Stack>
             </SideCard>
 
-            <SideCard title="SEO">
-              <Stack spacing={2}>
-                <FormTextField control={control} name="seoTitle" label="SEO title" counter={PAGE_LIMITS.seoTitle} placeholder={title || 'Defaults to the page title'} />
-                <FormTextField control={control} name="seoDescription" label="SEO description" multiline minRows={3} counter={PAGE_LIMITS.seoDescription} />
-                <Box sx={{ p: 2, borderRadius: 2.5, bgcolor: brand.ink50, border: `1px solid ${brand.ink100}` }}>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                    Search preview
-                  </Typography>
-                  <Typography sx={{ fontSize: 13, color: '#1a7f37', mt: 0.5 }} noWrap>
-                    {host}
-                    {slug ? ` › ${slug.split('/').join(' › ')}` : ''}
-                  </Typography>
-                  <Typography sx={{ fontSize: 18, color: '#1a0dab', lineHeight: 1.3 }} noWrap>
-                    {seoTitle || title || 'Page title'}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                    {seoDescription || 'The SEO description appears here.'}
-                  </Typography>
-                </Box>
-                <ImageField control={control} name="ogImage" label="Social share image (optional)" aspectRatio="1.91 / 1" />
-                <Controller
-                  control={control}
-                  name="noindex"
-                  render={({ field }) => (
-                    <FormControlLabel
-                      control={<Switch checked={!!field.value} onChange={(e) => field.onChange(e.target.checked)} />}
-                      label={
-                        <Box>
-                          <Typography sx={{ fontWeight: 600 }}>Hide from search engines</Typography>
-                          <Typography variant="body2" color="text.secondary">
-                            Adds noindex so Google does not list this page
-                          </Typography>
-                        </Box>
-                      }
-                    />
-                  )}
-                />
-              </Stack>
-            </SideCard>
+            <SeoFieldsCard control={control} url={{ host, path: slug ? `/${slug}/` : '/' }} fallback={{ title }} />
 
             {page && (
               <SideCard title="Details">
