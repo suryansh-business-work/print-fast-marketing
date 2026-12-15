@@ -273,12 +273,13 @@ export default function SubmissionsPage() {
 
         {loading && <LinearProgress sx={{ borderRadius: 0, height: 3 }} />}
         {error && <Alert severity="error" sx={{ m: 2 }}>{error}</Alert>}
-        <TableContainer>
+        <TableContainer tabIndex={0} role="region" aria-label="Form submissions">
           <Table sx={{ minWidth: 760 }}>
             <TableHead>
               <TableRow>
                 <TableCell padding="checkbox">
                   <Checkbox
+                    slotProps={{ input: { 'aria-label': 'Select all submissions on this page' } }}
                     checked={allOnPage}
                     indeterminate={someOnPage && !allOnPage}
                     onChange={() =>
@@ -311,7 +312,7 @@ export default function SubmissionsPage() {
                 return (
                   <TableRow key={s.id} hover selected={selected.has(s.id)} onClick={() => openSubmission(s)} sx={{ cursor: 'pointer' }}>
                     <TableCell padding="checkbox" onClick={(e) => e.stopPropagation()}>
-                      <Checkbox checked={selected.has(s.id)} onChange={() => toggle(s.id)} />
+                      <Checkbox checked={selected.has(s.id)} onChange={() => toggle(s.id)} slotProps={{ input: { 'aria-label': `Select submission from ${sum.primary}` } }} />
                     </TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: unread ? 700 : 400 }}>{formatDateTime(s.createdAt)}</TableCell>
                     <TableCell sx={{ whiteSpace: 'nowrap' }}>{formLabel(s.form)}</TableCell>

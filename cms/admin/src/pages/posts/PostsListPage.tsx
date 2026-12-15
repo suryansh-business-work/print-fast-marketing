@@ -205,14 +205,14 @@ export default function PostsListPage() {
         )}
         {loading && <LinearProgress sx={{ borderRadius: 0, height: 3 }} />}
         {error && <Alert severity="error" sx={{ m: 2 }}>{error}</Alert>}
-        <TableContainer>
+        <TableContainer tabIndex={0} role="region" aria-label="Blog posts">
           <Table sx={{ minWidth: 900 }}>
             <TableHead>
               <TableRow>
                 <TableCell padding="checkbox">
-                  <Checkbox checked={allOnPage} indeterminate={someOnPage && !allOnPage} onChange={togglePage} />
+                  <Checkbox checked={allOnPage} indeterminate={someOnPage && !allOnPage} onChange={togglePage} slotProps={{ input: { 'aria-label': 'Select all posts on this page' } }} />
                 </TableCell>
-                <TableCell sx={{ width: 76 }}>Cover</TableCell>
+                <TableCell sx={{ width: 76, display: { xs: 'none', sm: 'table-cell' } }}>Cover</TableCell>
                 <TableCell>Title</TableCell>
                 <TableCell>Status</TableCell>
                 <TableCell>Categories</TableCell>
@@ -232,9 +232,9 @@ export default function PostsListPage() {
               {items.map((p) => (
                 <TableRow key={p.id} hover selected={selected.has(p.id)}>
                   <TableCell padding="checkbox">
-                    <Checkbox checked={selected.has(p.id)} onChange={() => toggle(p.id)} />
+                    <Checkbox checked={selected.has(p.id)} onChange={() => toggle(p.id)} slotProps={{ input: { 'aria-label': `Select ${p.title}` } }} />
                   </TableCell>
-                  <TableCell>
+                  <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                     <Avatar variant="rounded" src={p.coverImage ?? undefined} alt={p.coverImageAlt} sx={{ width: 56, height: 40, borderRadius: 1.5, bgcolor: 'grey.100', color: 'grey.500' }}>
                       <ImageOutlinedIcon fontSize="small" />
                     </Avatar>
@@ -273,9 +273,16 @@ export default function PostsListPage() {
                         <EditOutlinedIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title={p.status === 'published' ? 'View live' : 'Only published posts are live'}>
+                    <Tooltip title={p.status === 'published' ? 'View live' : 'Only published posts are live'} describeChild>
                       <span>
-                        <IconButton href={`/blog/${p.slug}/`} target="_blank" rel="noopener" size="small" disabled={p.status !== 'published'}>
+                        <IconButton
+                          href={`/blog/${p.slug}/`}
+                          target="_blank"
+                          rel="noopener"
+                          size="small"
+                          disabled={p.status !== 'published'}
+                          aria-label={`View ${p.title} on the blog (opens in a new tab)`}
+                        >
                           <OpenInNewIcon fontSize="small" />
                         </IconButton>
                       </span>

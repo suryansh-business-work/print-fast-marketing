@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
@@ -9,6 +9,7 @@ import AuthLayout from '../../layout/AuthLayout';
 import FormTextField from '../../components/FormTextField';
 import PasswordField from '../../components/PasswordField';
 import { useAuth } from '../../auth/AuthContext';
+import { useReturnTo } from '../../auth/guards';
 import { api, errorMessage } from '../../api/client';
 import { applyServerErrors, emailRule, FORM_MODES } from '../../utils/forms';
 
@@ -21,8 +22,7 @@ type Values = yup.InferType<typeof schema>;
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
-  const from = (location.state as { from?: string } | null)?.from || '/';
+  const from = useReturnTo();
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<{ ok: boolean; message: string } | null>(null);
@@ -63,8 +63,8 @@ export default function LoginPage() {
           {error && <Alert severity="error">{error}</Alert>}
           <FormTextField control={control} name="email" label="Email" type="email" autoComplete="username" autoFocus />
           <PasswordField control={control} name="password" label="Password" autoComplete="current-password" />
-          <Box sx={{ textAlign: 'right', mt: '-6px !important' }}>
-            <Link component={RouterLink} to="/forgot-password" underline="hover" sx={{ fontSize: 14, fontWeight: 600 }}>
+          <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Link component={RouterLink} to="/forgot-password" underline="hover" sx={{ fontSize: 14, fontWeight: 600, py: 0.5 }}>
               Forgot password?
             </Link>
           </Box>

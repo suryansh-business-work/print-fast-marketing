@@ -1,7 +1,7 @@
 // Types mirrored from cms/API.md. Keep in sync with the server contract.
 
-export type Permission = 'blogs' | 'forms' | 'settings' | 'admins';
-export const ALL_PERMISSIONS: Permission[] = ['blogs', 'forms', 'settings', 'admins'];
+export type Permission = 'blogs' | 'pages' | 'forms' | 'settings' | 'admins';
+export const ALL_PERMISSIONS: Permission[] = ['blogs', 'pages', 'forms', 'settings', 'admins'];
 
 export interface AdminUser {
   id: string;
@@ -28,6 +28,8 @@ export interface Post {
   categories: string[];
   tags: string[];
   authorName: string;
+  /** Up to 5 authors, in display order. */
+  authors: PostAuthor[];
   status: PostStatus;
   publishedAt: string | null;
   featured: boolean;
@@ -38,7 +40,7 @@ export interface Post {
   updatedAt: string;
 }
 
-export type PostInput = Omit<Post, 'id' | 'readingMinutes' | 'createdAt' | 'updatedAt'>;
+export type PostInput = Omit<Post, 'id' | 'readingMinutes' | 'createdAt' | 'updatedAt' | 'authors'> & { authors: string[] };
 
 export interface PostsMeta {
   categories: string[];
@@ -73,6 +75,8 @@ export interface SubmissionsMeta {
 
 export type BulkAction = 'read' | 'archive' | 'delete';
 
+export type MediaKind = 'image' | 'audio' | 'video' | 'document';
+
 export interface MediaFile {
   id: string;
   url: string;
@@ -80,7 +84,40 @@ export interface MediaFile {
   originalName: string;
   mime: string;
   size: number;
+  kind: MediaKind;
+  folderId: string | null;
   createdAt: string;
+}
+
+/** Virtual folder in the media library (moving never changes a file URL). */
+export interface MediaFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  folderCount: number;
+  fileCount: number;
+  createdAt: string;
+}
+
+export interface MediaListing extends Paginated<MediaFile> {
+  folder: MediaFolder | null;
+  breadcrumbs: { id: string; name: string }[];
+  /** Only on page 1 and without a kind filter. */
+  folders: MediaFolder[];
+}
+
+export interface MediaStorage {
+  disk: { path: string; total: number; free: number; used: number };
+  library: { bytes: number; count: number };
+  byKind: Record<MediaKind, { bytes: number; count: number }>;
+  folders: number;
+}
+
+/** 409 body when files are still used by posts or pages. */
+export interface MediaUsage {
+  type: 'post' | 'page';
+  id: string;
+  title: string;
 }
 
 export interface Settings {
@@ -124,4 +161,118 @@ export interface DashboardData {
   submissions: { total: number; unread: number; last7Days: number };
   recentSubmissions: Submission[];
   recentPosts: Post[];
+}
+
+// ---------------------------------------------------------------------------
+// Website pages (page builder). Section shapes live in pages/pages/sections.ts.
+// ---------------------------------------------------------------------------
+
+export type PageStatus = 'draft' | 'published';
+
+export interface CmsPage {
+  id: string;
+  title: string;
+  /** main = print-fast.com, shop = shop.print-fast.com */
+  site: 'main' | 'shop';
+  /** '' = the site's home page. */
+  slug: string;
+  /** Public path, e.g. "/about-us/". */
+  path: string;
+  /** Set when imported from a built-in page: the CMS version replaces it once published. */
+  source: { path: string; importedAt: string } | null;
+  status: PageStatus;
+  seoTitle: string;
+  seoDescription: string;
+  ogImage: string;
+  noindex: boolean;
+  /** Empty in list responses; use sectionCount there. */
+  sections: Record<string, unknown>[];
+  sectionCount: number;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SitePage {
+  site: 'main' | 'shop';
+  url: string;
+  path: string;
+  title: string;
+  /** CMS page that already replaces this built-in page (imported), if any. */
+  pageId: string | null;
+  /** Status of that CMS copy. */
+  pageStatus?: PageStatus | null;
+}
+
+export type TaxonomyKind = 'category' | 'tag';
+
+export interface TaxonomyTerm {
+  id: string;
+  kind: TaxonomyKind;
+  name: string;
+  slug: string;
+  description: string;
+  postCount: number;
+  publishedCount: number;
+}
+
+// ---------------------------------------------------------------------------
+// Blog authors (a post can list up to 5).
+// ---------------------------------------------------------------------------
+
+export interface AuthorSocial {
+  linkedin: string;
+  twitter: string;
+  facebook: string;
+  instagram: string;
+}
+
+export interface Author {
+  id: string;
+  name: string;
+  slug: string;
+  role: string;
+  bio: string;
+  avatar: string;
+  email: string;
+  website: string;
+  social: AuthorSocial;
+  postCount?: number;
+  publishedCount?: number;
+}
+
+/** The author card embedded in a post. */
+export type PostAuthor = Pick<Author, 'id' | 'name' | 'slug' | 'avatar' | 'role'>;
+
+// ---------------------------------------------------------------------------
+// AI connections (MCP)
+// ---------------------------------------------------------------------------
+
+export interface McpGrant {
+  id: string;
+  kind: 'oauth' | 'token';
+  name: string;
+  clientId: string;
+  /** Last characters of a personal token. */
+  hint: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+}
+
+export interface ConnectionsData {
+  mcpUrl: string;
+  permissions: Permission[];
+  items: McpGrant[];
+}
+
+export interface ConnectRequest {
+  id: string;
+  clientName: string;
+  clientUri: string;
+  logoUri: string;
+  redirectHost: string;
+  scopes: string[];
+  permissions: Permission[];
+  canApprove: boolean;
 }

@@ -2,7 +2,8 @@ import { Box, Checkbox, Divider, FormControlLabel, FormHelperText, Typography } 
 import { ALL_PERMISSIONS, type Permission } from '../../types';
 
 export const PERMISSION_LABELS: Record<Permission, { label: string; help: string }> = {
-  blogs: { label: 'Blog management', help: 'Write, publish, import and export posts; upload media' },
+  blogs: { label: 'Blog management', help: 'Write, publish, import and export posts; manage categories and tags; upload media' },
+  pages: { label: 'Website pages', help: 'Create and edit pages built from sections' },
   forms: { label: 'Form submissions', help: 'View, export and manage enquiries' },
   settings: { label: 'Settings', help: 'General, SMTP and server settings' },
   admins: { label: 'Admin users', help: 'Invite, edit and remove admins' },

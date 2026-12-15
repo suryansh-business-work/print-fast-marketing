@@ -268,7 +268,7 @@ export default function AdminsTab() {
       </Box>
       {loading && <LinearProgress sx={{ borderRadius: 0, height: 3 }} />}
       {error && <Alert severity="error" sx={{ m: 2 }}>{error}</Alert>}
-      <TableContainer>
+      <TableContainer tabIndex={0} role="region" aria-label="Admin users">
         <Table sx={{ minWidth: 820 }}>
           <TableHead>
             <TableRow>
@@ -289,7 +289,7 @@ export default function AdminsTab() {
                 <TableRow key={a.id} hover>
                   <TableCell>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                      <Avatar sx={{ width: 36, height: 36, bgcolor: isOwner ? brand.red : brand.navy, fontSize: 14, fontWeight: 700 }}>
+                      <Avatar sx={{ width: 36, height: 36, bgcolor: isOwner ? brand.redDark : brand.navy, color: '#fff', fontSize: 14, fontWeight: 700 }}>
                         {(a.name || a.email).slice(0, 1).toUpperCase()}
                       </Avatar>
                       <Box sx={{ minWidth: 0 }}>
@@ -339,7 +339,7 @@ export default function AdminsTab() {
                         </Typography>
                       </Tooltip>
                     ) : (
-                      <IconButton size="small" onClick={(e) => setMenu({ anchor: e.currentTarget, admin: a })} aria-label="Actions">
+                      <IconButton size="small" onClick={(e) => setMenu({ anchor: e.currentTarget, admin: a })} aria-label={`Actions for ${a.name || a.email}`}>
                         <MoreVertIcon fontSize="small" />
                       </IconButton>
                     )}

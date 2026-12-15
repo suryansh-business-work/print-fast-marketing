@@ -3,6 +3,8 @@ import { alpha, createTheme } from '@mui/material/styles';
 export const brand = {
   red: '#ED1C24',
   redDark: '#c8161d',
+  /** Darker red for hover on the AA-safe primary. */
+  redDeeper: '#a51218',
   redTint: '#fde8e9',
   navy: '#0f2747',
   navyDeep: '#0a1c34',
@@ -21,15 +23,17 @@ const softShadow = '0 1px 2px rgba(15,39,71,0.06), 0 8px 24px -12px rgba(15,39,7
 
 export const theme = createTheme({
   palette: {
-    primary: { main: brand.red, dark: brand.redDark, light: brand.redTint, contrastText: '#fff' },
+    // #c8161d (the site's own hover red) clears WCAG AA 4.5:1 for text and white-on-red
+    // buttons; the brighter #ED1C24 (4.38:1) is kept for non-text accents only.
+    primary: { main: brand.redDark, dark: brand.redDeeper, light: brand.redTint, contrastText: '#fff' },
     secondary: { main: brand.navy, dark: brand.navyDeep, light: '#1b3354', contrastText: '#fff' },
     background: { default: brand.ink50, paper: '#ffffff' },
-    text: { primary: brand.navy, secondary: brand.ink500 },
+    text: { primary: brand.navy, secondary: brand.ink500, disabled: '#6b7280' },
     divider: brand.ink100,
     grey: { 50: brand.ink50, 100: brand.ink100, 200: brand.ink200, 500: brand.ink500 },
-    success: { main: '#1f9d55' },
-    warning: { main: '#d97706' },
-    info: { main: '#1e88e5' },
+    success: { main: '#157a3e', contrastText: '#fff' },
+    warning: { main: '#b45309', contrastText: '#fff' },
+    info: { main: '#1565c0', contrastText: '#fff' },
   },
   shape: { borderRadius: 12 },
   typography: {

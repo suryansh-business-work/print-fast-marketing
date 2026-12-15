@@ -99,9 +99,13 @@ export interface RichEditorProps {
   onBlur?: () => void;
   error?: boolean;
   helperText?: React.ReactNode;
+  /** Minimum height of the writing area in px (default 420). */
+  minHeight?: number;
+  /** Accessible name of the editable area (default "Post content"). */
+  ariaLabel?: string;
 }
 
-export default function RichEditor({ initialContent, onChange, onBlur, error, helperText }: RichEditorProps) {
+export default function RichEditor({ initialContent, onChange, onBlur, error, helperText, minHeight = 420, ariaLabel = 'Post content' }: RichEditorProps) {
   const rteRef = useRef<RichTextEditorRef>(null);
   const notify = useNotify();
   const [uploading, setUploading] = useState(0);
@@ -198,7 +202,7 @@ export default function RichEditor({ initialContent, onChange, onBlur, error, he
       sx={{
         '& .MuiTiptap-FieldContainer-root': { borderRadius: '12px', bgcolor: '#fff' },
         '& .MuiTiptap-FieldContainer-notchedOutline': { borderColor: error ? 'error.main' : brand.ink200 },
-        '& .MuiTiptap-RichTextContent-root': { minHeight: 420, px: 2.5, py: 2, fontSize: 16, lineHeight: 1.7 },
+        '& .MuiTiptap-RichTextContent-root': { minHeight, px: 2.5, py: 2, fontSize: 16, lineHeight: 1.7 },
         '& .MuiTiptap-RichTextContent-root h1, & .MuiTiptap-RichTextContent-root h2, & .MuiTiptap-RichTextContent-root h3, & .MuiTiptap-RichTextContent-root h4':
           { fontFamily: '"Plus Jakarta Sans", Inter, sans-serif', fontWeight: 800, color: brand.navy },
         '& .MuiTiptap-MenuBar-root': { borderTopLeftRadius: '12px', borderTopRightRadius: '12px' },
@@ -221,7 +225,11 @@ export default function RichEditor({ initialContent, onChange, onBlur, error, he
           immediatelyRender
           onUpdate={({ editor }) => onChange(editor.isEmpty ? '' : editor.getHTML())}
           onBlur={() => onBlur?.()}
-          editorProps={{ handleDrop, handlePaste }}
+          editorProps={{
+            handleDrop,
+            handlePaste,
+            attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': ariaLabel },
+          }}
           RichTextFieldProps={{ variant: 'outlined', MenuBarProps: { stickyOffset: 64 } }}
           // mui-tiptap controls read editor internals; skip them while React StrictMode has the editor torn down.
           renderControls={(editor) =>

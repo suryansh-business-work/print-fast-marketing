@@ -79,6 +79,11 @@ export default function DashboardPage() {
                 New post
               </Button>
             )}
+            {can('pages') && (
+              <Button component={RouterLink} to="/pages/new" variant={can('blogs') ? 'outlined' : 'contained'} startIcon={<AddIcon />}>
+                New page
+              </Button>
+            )}
             <Button href="/blog/" target="_blank" rel="noopener" variant="outlined" color="secondary" endIcon={<OpenInNewIcon />}>
               View blog
             </Button>
@@ -134,7 +139,7 @@ export default function DashboardPage() {
                       No submissions yet.
                     </Typography>
                   ) : (
-                    <List disablePadding>
+                    <List disablePadding component="div">
                       {data.recentSubmissions.map((s) => {
                         const sum = submissionSummary(s);
                         return (
@@ -182,7 +187,7 @@ export default function DashboardPage() {
                       </Button>
                     </Box>
                   ) : (
-                    <List disablePadding>
+                    <List disablePadding component="div">
                       {data.recentPosts.map((p) => (
                         <ListItemButton key={p.id} component={RouterLink} to={`/posts/${p.id}`} divider>
                           <ListItemText
@@ -199,7 +204,7 @@ export default function DashboardPage() {
               </Grid>
             )}
           </Grid>
-          {!can('blogs') && !can('forms') && (
+          {!can('blogs') && !can('pages') && !can('forms') && (
             <Alert severity="info">Your account has no content permissions yet. Ask the owner to grant access.</Alert>
           )}
         </>

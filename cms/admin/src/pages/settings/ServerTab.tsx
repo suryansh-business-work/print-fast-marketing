@@ -39,7 +39,7 @@ function StatCard({ title, icon, children }: { title: string; icon: React.ReactN
   );
 }
 
-function Usage({ used, total, label }: { used: number; total: number; label?: string }) {
+function Usage({ used, total, label, name }: { used: number; total: number; label?: string; name: string }) {
   const p = pct(used, total);
   return (
     <Box>
@@ -49,7 +49,7 @@ function Usage({ used, total, label }: { used: number; total: number; label?: st
           {formatBytes(used)} of {formatBytes(total)}
         </Typography>
       </Box>
-      <LinearProgress variant="determinate" value={p} color={barColor(p)} />
+      <LinearProgress variant="determinate" value={Math.round(p)} color={barColor(p)} aria-label={`${name} used`} />
       {label && (
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
           {label}
@@ -119,12 +119,12 @@ export default function ServerTab() {
         <Grid container spacing={2.5}>
           <Grid size={{ xs: 12, md: 6, xl: 4 }}>
             <StatCard title="Memory (RAM)" icon={<MemoryOutlinedIcon />}>
-              <Usage used={s.memory.used} total={s.memory.total} label={`${formatBytes(s.memory.free)} free`} />
+              <Usage name="Memory" used={s.memory.used} total={s.memory.total} label={`${formatBytes(s.memory.free)} free`} />
             </StatCard>
           </Grid>
           <Grid size={{ xs: 12, md: 6, xl: 4 }}>
             <StatCard title="Disk" icon={<StorageOutlinedIcon />}>
-              <Usage used={s.disk.used} total={s.disk.total} label={`${formatBytes(s.disk.free)} free on ${s.disk.path}`} />
+              <Usage name="Disk" used={s.disk.used} total={s.disk.total} label={`${formatBytes(s.disk.free)} free on ${s.disk.path}`} />
             </StatCard>
           </Grid>
           <Grid size={{ xs: 12, md: 6, xl: 4 }}>
@@ -145,7 +145,7 @@ export default function ServerTab() {
               </Stack>
               {s.disk.total > 0 && (
                 <>
-                  <LinearProgress variant="determinate" value={pct(s.uploads.bytes, s.disk.total)} sx={{ mt: 2 }} color="secondary" />
+                  <LinearProgress variant="determinate" value={Math.round(pct(s.uploads.bytes, s.disk.total))} sx={{ mt: 2 }} color="secondary" aria-label="Share of the disk used by uploads" />
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
                     {pct(s.uploads.bytes, s.disk.total).toFixed(2)}% of the disk
                   </Typography>
@@ -170,7 +170,7 @@ export default function ServerTab() {
                         {load.toFixed(2)}
                       </Typography>
                     </Box>
-                    <LinearProgress variant="determinate" value={p} color={barColor(p)} />
+                    <LinearProgress variant="determinate" value={Math.round(p)} color={barColor(p)} aria-label={`CPU load, ${label}`} />
                   </Box>
                 );
               })}

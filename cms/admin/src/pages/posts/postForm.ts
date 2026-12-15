@@ -1,5 +1,5 @@
 import * as yup from 'yup';
-import type { Post, PostInput, PostStatus } from '../../types';
+import type { Post, PostAuthor, PostInput, PostStatus } from '../../types';
 import { htmlToText, isoToLocalInput, localInputToIso } from '../../utils/format';
 
 export interface PostForm {
@@ -11,7 +11,8 @@ export interface PostForm {
   coverImageAlt: string;
   categories: string[];
   tags: string[];
-  authorName: string;
+  /** Up to 5, in display order (ids are sent; the cards drive the chips). */
+  authors: PostAuthor[];
   status: PostStatus;
   publishedAt: string; // datetime-local value, '' = not set
   featured: boolean;
@@ -28,7 +29,7 @@ export const POST_FIELDS: (keyof PostForm)[] = [
   'coverImageAlt',
   'categories',
   'tags',
-  'authorName',
+  'authors',
   'status',
   'publishedAt',
   'featured',
@@ -36,7 +37,7 @@ export const POST_FIELDS: (keyof PostForm)[] = [
   'seoDescription',
 ];
 
-export const LIMITS = { title: 160, excerpt: 300, seoTitle: 60, seoDescription: 160, coverImageAlt: 200, author: 80 };
+export const LIMITS = { title: 160, excerpt: 300, seoTitle: 60, seoDescription: 160, coverImageAlt: 200, author: 80, authors: 5 };
 
 export const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -62,11 +63,15 @@ export const postSchema: yup.ObjectSchema<PostForm> = yup.object({
     .max(LIMITS.coverImageAlt, `Alt text can be at most ${LIMITS.coverImageAlt} characters`)
     .when('coverImage', {
       is: (v: string | null) => !!v,
-      then: (s) => s.trim().required('Describe the cover image for accessibility and SEO'),
+      then: (s) => s.trim().required('Add alt text: describe the cover image for screen readers and search engines'),
     }),
   categories: yup.array(tag).defined().max(10, 'Use at most 10 categories'),
   tags: yup.array(tag).defined().max(30, 'Use at most 30 tags'),
-  authorName: yup.string().trim().required('Author name is required').max(LIMITS.author, `Keep it under ${LIMITS.author} characters`),
+  authors: yup
+    .array(yup.mixed<PostAuthor>().defined())
+    .defined()
+    .min(1, 'Add at least one author')
+    .max(LIMITS.authors, `Use at most ${LIMITS.authors} authors`),
   status: yup.mixed<PostStatus>().oneOf(['draft', 'published']).defined(),
   publishedAt: yup
     .string()
@@ -77,7 +82,7 @@ export const postSchema: yup.ObjectSchema<PostForm> = yup.object({
   seoDescription: yup.string().defined().max(LIMITS.seoDescription, `SEO description can be at most ${LIMITS.seoDescription} characters`),
 });
 
-export function emptyPost(authorName: string): PostForm {
+export function emptyPost(authors: PostAuthor[] = []): PostForm {
   return {
     title: '',
     slug: '',
@@ -87,7 +92,7 @@ export function emptyPost(authorName: string): PostForm {
     coverImageAlt: '',
     categories: [],
     tags: [],
-    authorName,
+    authors,
     status: 'draft',
     publishedAt: '',
     featured: false,
@@ -106,7 +111,7 @@ export function postToForm(p: Post): PostForm {
     coverImageAlt: p.coverImageAlt ?? '',
     categories: p.categories ?? [],
     tags: p.tags ?? [],
-    authorName: p.authorName ?? '',
+    authors: p.authors ?? [],
     status: p.status,
     publishedAt: isoToLocalInput(p.publishedAt),
     featured: !!p.featured,
@@ -125,7 +130,9 @@ export function formToInput(v: PostForm): PostInput {
     coverImageAlt: v.coverImage ? v.coverImageAlt.trim() : '',
     categories: v.categories.map((c) => c.trim()).filter(Boolean),
     tags: v.tags.map((t) => t.trim()).filter(Boolean),
-    authorName: v.authorName.trim(),
+    authors: v.authors.map((a) => a.id),
+    // Kept for RSS and older clients; the server recomputes it from `authors`.
+    authorName: v.authors.map((a) => a.name).join(', '),
     status: v.status,
     publishedAt: localInputToIso(v.publishedAt),
     featured: v.featured,

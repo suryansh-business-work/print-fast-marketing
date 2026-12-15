@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
-import { Alert, Box, Button, Card, CardContent, Chip, CircularProgress, FormControlLabel, Grid, Stack, Switch, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, CircularProgress, FormControlLabel, Grid, Stack, Switch, Typography } from '@mui/material';
 import SendOutlinedIcon from '@mui/icons-material/SendOutlined';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 import FormTextField from '../../components/FormTextField';
@@ -161,11 +161,17 @@ export default function SmtpTab() {
                   label="Password"
                   autoComplete="new-password"
                   placeholder={hasPassword ? '••••••••' : ''}
-                  helperText={hasPassword ? 'A password is saved. Leave blank to keep it.' : 'No password saved yet.'}
+                  helperText={
+                    hasPassword ? (
+                      <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, color: 'success.dark' }}>
+                        <CheckCircleOutlineIcon sx={{ fontSize: 16 }} aria-hidden />
+                        Password saved — leave blank to keep it.
+                      </Box>
+                    ) : (
+                      'No password saved yet.'
+                    )
+                  }
                 />
-                {hasPassword && (
-                  <Chip icon={<CheckCircleOutlineIcon />} label="Password saved" color="success" variant="outlined" size="small" sx={{ alignSelf: 'flex-start', mt: '-8px !important' }} />
-                )}
                 <Grid container spacing={2}>
                   <Grid size={{ xs: 12, sm: 6 }}>
                     <FormTextField control={control} name="fromName" label="From name" placeholder="PrintFast" />

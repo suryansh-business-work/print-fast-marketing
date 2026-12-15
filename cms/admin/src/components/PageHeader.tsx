@@ -13,7 +13,7 @@ export default function PageHeader({ title, subtitle, actions }: { title: React.
           </Typography>
         )}
       </Box>
-      {actions && <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>{actions}</Box>}
+      {actions && <Box sx={{ display: { xs: 'grid', sm: 'flex' }, gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 1, flexWrap: 'wrap', width: { xs: '100%', sm: 'auto' }, flexShrink: 0 }}>{actions}</Box>}
     </Box>
   );
 }

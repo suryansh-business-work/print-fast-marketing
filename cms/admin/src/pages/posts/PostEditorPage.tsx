@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DateTimePicker } from '@mui/x-date-pickers/DateTimePicker';
+import dayjs from 'dayjs';
 import { Link as RouterLink, useBlocker, useNavigate, useParams, type BlockerFunction } from 'react-router-dom';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -15,6 +17,7 @@ import {
   Grid,
   IconButton,
   InputAdornment,
+  Link,
   MenuItem,
   Stack,
   Switch,
@@ -25,9 +28,6 @@ import {
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
-import AddPhotoAlternateOutlinedIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
-import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
-import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
 import FormTextField from '../../components/FormTextField';
 import RichEditor from '../../components/RichEditor';
 import StatusChip from '../../components/StatusChip';
@@ -35,21 +35,23 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import LoadingScreen from '../../components/LoadingScreen';
 import { useNotify } from '../../components/Notify';
 import { api, errorMessage } from '../../api/client';
-import { uploadMedia } from '../../api/media';
 import { useAuth } from '../../auth/AuthContext';
 import type { Post, PostStatus, PostsMeta } from '../../types';
 import { formatDateTime, slugify, timeAgo } from '../../utils/format';
 import { applyServerErrors, FORM_MODES } from '../../utils/forms';
 import { brand } from '../../theme';
+import AuthorPicker from './AuthorPicker';
+import CoverImageCard from './CoverImageCard';
 import { emptyPost, formToInput, LIMITS, POST_FIELDS, postSchema, postToForm, type PostForm } from './postForm';
 
-function SectionCard({ title, children }: { title: string; children: React.ReactNode }) {
+function SectionCard({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <Card>
       <CardContent sx={{ p: 2.5, '&:last-child': { pb: 2.5 } }}>
-        <Typography variant="h6" sx={{ mb: 2 }}>
-          {title}
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 1, mb: 2 }}>
+          <Typography variant="h6">{title}</Typography>
+          {action}
+        </Box>
         {children}
       </CardContent>
     </Card>
@@ -71,21 +73,19 @@ export default function PostEditorPage() {
   const [slugEdited, setSlugEdited] = useState(!isNew);
   // Changing the key remounts the editor with fresh initial content (only on navigation/load).
   const [editorKey, setEditorKey] = useState('new');
-  const [coverUploading, setCoverUploading] = useState(false);
   const [saving, setSaving] = useState<PostStatus | null>(null);
   const bypassBlock = useRef(false);
   const skipLoadFor = useRef<string | null>(null);
 
-  const { control, handleSubmit, reset, setValue, setError, getValues, formState } = useForm<PostForm>({
+  const { control, handleSubmit, reset, resetField, setValue, setError, getValues, formState } = useForm<PostForm>({
     ...FORM_MODES,
     resolver: yupResolver(postSchema),
-    defaultValues: emptyPost(user?.name ?? ''),
+    defaultValues: emptyPost(),
   });
   const { isDirty } = formState;
 
   const title = useWatch({ control, name: 'title' });
   const slug = useWatch({ control, name: 'slug' });
-  const coverImage = useWatch({ control, name: 'coverImage' });
   const excerpt = useWatch({ control, name: 'excerpt' });
   const seoTitle = useWatch({ control, name: 'seoTitle' });
   const seoDescription = useWatch({ control, name: 'seoDescription' });
@@ -96,7 +96,7 @@ export default function PostEditorPage() {
     if (isNew) {
       setPost(null);
       setSlugEdited(false);
-      reset(emptyPost(user?.name ?? ''));
+      reset(emptyPost());
       setEditorKey('new');
       setLoading(false);
       return;
@@ -187,22 +187,6 @@ export default function PostEditorPage() {
       },
       () => notify('Please fix the highlighted fields', 'error'),
     )();
-
-  const onCoverPick = async (file: File | undefined) => {
-    if (!file) return;
-    setCoverUploading(true);
-    try {
-      const uploaded = await uploadMedia(file);
-      setValue('coverImage', uploaded.url, { shouldDirty: true, shouldValidate: true });
-      if (!getValues('coverImageAlt')) {
-        setValue('coverImageAlt', getValues('title') || uploaded.originalName.replace(/\.[^.]+$/, ''), { shouldDirty: true });
-      }
-    } catch (err) {
-      notify(errorMessage(err, 'Cover upload failed'), 'error');
-    } finally {
-      setCoverUploading(false);
-    }
-  };
 
   if (loading) return <LoadingScreen />;
   if (loadError)
@@ -359,13 +343,32 @@ export default function PostEditorPage() {
                     </TextField>
                   )}
                 />
-                <FormTextField
+                <Controller
                   control={control}
                   name="publishedAt"
-                  label="Publish date"
-                  type="datetime-local"
-                  helperText={post?.publishedAt ? `Currently ${formatDateTime(post.publishedAt)}` : 'Leave blank to use the moment it is first published'}
-                  slotProps={{ inputLabel: { shrink: true } }}
+                  render={({ field, fieldState }) => (
+                    <DateTimePicker
+                      label="Publish date"
+                      value={field.value ? dayjs(field.value) : null}
+                      onChange={(d) => field.onChange(d && d.isValid() ? d.format('YYYY-MM-DDTHH:mm') : '')}
+                      onClose={field.onBlur}
+                      inputRef={field.ref}
+                      format="MMM D, YYYY h:mm A"
+                      ampm
+                      slotProps={{
+                        field: { clearable: true },
+                        textField: {
+                          fullWidth: true,
+                          name: field.name,
+                          onBlur: field.onBlur,
+                          error: !!fieldState.error,
+                          helperText:
+                            fieldState.error?.message ??
+                            (post?.publishedAt ? `Currently ${formatDateTime(post.publishedAt)}` : 'Leave blank to use the moment it is first published'),
+                        },
+                      }}
+                    />
+                  )}
                 />
                 <Controller
                   control={control}
@@ -389,68 +392,17 @@ export default function PostEditorPage() {
             </SectionCard>
 
             <SectionCard title="Cover image">
-              <Stack spacing={2}>
-                {coverImage ? (
-                  <Box sx={{ position: 'relative', borderRadius: 3, overflow: 'hidden', border: `1px solid ${brand.ink100}` }}>
-                    <Box component="img" src={coverImage} alt="" sx={{ display: 'block', width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', bgcolor: brand.ink50 }} />
-                    {coverUploading && (
-                      <Box sx={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', bgcolor: 'rgba(255,255,255,0.7)' }}>
-                        <CircularProgress />
-                      </Box>
-                    )}
-                  </Box>
-                ) : (
-                  <Box
-                    component="label"
-                    sx={{
-                      display: 'grid',
-                      placeItems: 'center',
-                      aspectRatio: '16 / 9',
-                      borderRadius: 3,
-                      border: `2px dashed ${brand.ink200}`,
-                      bgcolor: brand.ink50,
-                      cursor: 'pointer',
-                      color: 'text.secondary',
-                      textAlign: 'center',
-                      '&:hover': { borderColor: brand.red, color: brand.red },
-                    }}
-                  >
-                    {coverUploading ? (
-                      <CircularProgress />
-                    ) : (
-                      <Box>
-                        <AddPhotoAlternateOutlinedIcon sx={{ fontSize: 36 }} />
-                        <Typography sx={{ fontWeight: 600 }}>Upload cover image</Typography>
-                        <Typography variant="body2">JPG, PNG, WebP, GIF or AVIF · max 10 MB</Typography>
-                      </Box>
-                    )}
-                    <input hidden type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={(e) => { void onCoverPick(e.target.files?.[0]); e.target.value = ''; }} />
-                  </Box>
-                )}
-                {coverImage && (
-                  <Box sx={{ display: 'flex', gap: 1 }}>
-                    <Button component="label" size="small" startIcon={<SwapHorizIcon />} disabled={coverUploading}>
-                      Replace
-                      <input hidden type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={(e) => { void onCoverPick(e.target.files?.[0]); e.target.value = ''; }} />
-                    </Button>
-                    <Button
-                      size="small"
-                      color="inherit"
-                      startIcon={<DeleteOutlineIcon />}
-                      onClick={() => {
-                        setValue('coverImage', null, { shouldDirty: true, shouldValidate: true });
-                        setValue('coverImageAlt', '', { shouldDirty: true, shouldValidate: true });
-                      }}
-                    >
-                      Remove
-                    </Button>
-                  </Box>
-                )}
-                <FormTextField control={control} name="coverImageAlt" label="Alt text" disabled={!coverImage} placeholder="What the image shows" />
-              </Stack>
+              <CoverImageCard control={control} setValue={setValue} getValues={getValues} />
             </SectionCard>
 
-            <SectionCard title="Organise">
+            <SectionCard
+              title="Organise"
+              action={
+                <Link component={RouterLink} to="/taxonomies" variant="body2" sx={{ fontWeight: 600 }}>
+                  Manage categories &amp; tags
+                </Link>
+              }
+            >
               <Stack spacing={2}>
                 {(['categories', 'tags'] as const).map((name) => (
                   <Controller
@@ -487,20 +439,23 @@ export default function PostEditorPage() {
                 ))}
                 <Controller
                   control={control}
-                  name="authorName"
-                  render={({ field, fieldState }) => (
-                    <Autocomplete
-                      freeSolo
-                      options={meta.authors}
-                      value={field.value}
-                      onChange={(_, value) => field.onChange(value ?? '')}
-                      inputValue={field.value}
-                      onInputChange={(_, value) => field.onChange(value)}
-                      renderInput={(params) => (
-                        <TextField {...params} inputRef={field.ref} onBlur={field.onBlur} label="Author name" error={!!fieldState.error} helperText={fieldState.error?.message} />
-                      )}
-                    />
-                  )}
+                  name="authors"
+                  render={({ field, fieldState }) => {
+                    const errs = fieldState.error as unknown as { message?: string } | { message?: string }[] | undefined;
+                    const message = Array.isArray(errs) ? errs.find(Boolean)?.message : errs?.message;
+                    return (
+                      <AuthorPicker
+                        value={field.value}
+                        onChange={(next) => field.onChange(next)}
+                        onBlur={field.onBlur}
+                        inputRef={field.ref}
+                        error={message}
+                        max={LIMITS.authors}
+                        defaultName={isNew ? user?.name : undefined}
+                        onDefault={(next) => resetField('authors', { defaultValue: next })}
+                      />
+                    );
+                  }}
                 />
               </Stack>
             </SectionCard>

@@ -5,12 +5,15 @@ export const API_BASE = '/api/cms';
 export class ApiError extends Error {
   status: number;
   details?: Record<string, string>;
+  /** The parsed JSON error body, for endpoints that send more than {error, details}. */
+  body?: Record<string, unknown>;
 
-  constructor(status: number, message: string, details?: Record<string, string>) {
+  constructor(status: number, message: string, details?: Record<string, string>, body?: Record<string, unknown>) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.details = details;
+    this.body = body;
   }
 }
 
@@ -38,14 +41,16 @@ export function buildUrl(path: string, query?: Query): string {
 async function toApiError(res: Response): Promise<ApiError> {
   let message = res.statusText || `Request failed (${res.status})`;
   let details: Record<string, string> | undefined;
+  let raw: Record<string, unknown> | undefined;
   try {
     const body = (await res.json()) as { error?: string; details?: Record<string, string> };
+    raw = body as Record<string, unknown>;
     if (body?.error) message = body.error;
     if (body?.details && typeof body.details === 'object') details = body.details;
   } catch {
     // not JSON
   }
-  return new ApiError(res.status, message, details);
+  return new ApiError(res.status, message, details, raw);
 }
 
 // Auth endpoints answer 401 for bad credentials; those must not log the user out.
