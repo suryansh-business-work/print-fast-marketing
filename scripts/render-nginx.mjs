@@ -143,7 +143,7 @@ location / {
 }
 
 # Files never come from the CMS here.
-location ~* \\.[a-z0-9]{1,8}$ {
+location ~* "\\.[a-z0-9]{1,8}$" {
 ${staticProxy(app)}
 }
 
