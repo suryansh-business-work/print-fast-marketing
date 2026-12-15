@@ -1,0 +1,53 @@
+---
+// /blog/category/<slug>/ — posts in one category.
+import BaseLayout from '@layouts/BaseLayout.astro';
+import ListingView from '../../components/ListingView.astro';
+import { loadListing } from '../../lib/listing';
+import { absolute, blogHome, categoryPath, safeDecode, setCache, slugify, unslugify, withPage } from '../../lib/blog';
+
+const slug = slugify(safeDecode(Astro.params.category ?? ''));
+const data = await loadListing(Astro, { category: slug });
+
+const match = data.categories.find((c) => c.slug === slug);
+const name = match?.name ?? unslugify(slug);
+
+// Unknown category (the API knows the list and this slug is not on it): real 404.
+if (data.state === 'empty' && data.categories.length > 0 && !match) {
+  Astro.response.status = 404;
+  setCache(Astro, 'no-store');
+}
+
+const path = categoryPath(slug);
+const breadcrumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Blog', href: blogHome() },
+  { name, href: path },
+];
+---
+
+<BaseLayout
+  title={`${name} Articles${data.page > 1 ? ` · Page ${data.page}` : ''}`}
+  description={`${name} tips and playbooks for home-service businesses from the PrintFast team.`}
+  canonical={absolute(withPage(path, data.page))}
+  noindex={data.state !== 'ok'}
+  breadcrumbs={breadcrumbs}
+  schema={{
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: `${name} · PrintFast Blog`,
+    url: absolute(path),
+    isPartOf: { '@id': `${absolute(blogHome())}#blog` },
+  }}
+>
+  <ListingView
+    data={data}
+    eyebrow="Category"
+    eyebrowIcon="fa-folder-open"
+    title={name}
+    description={`Every PrintFast article filed under ${name}. ${data.total ? `${data.total} article${data.total === 1 ? '' : 's'} and counting.` : ''}`.trim()}
+    basePath={path}
+    activeCategory={slug}
+    gridTitle={`${name} articles`}
+    breadcrumbs={breadcrumbs}
+  />
+</BaseLayout>

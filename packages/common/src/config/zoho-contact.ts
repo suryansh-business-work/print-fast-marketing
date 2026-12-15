@@ -27,6 +27,7 @@
 // ============================================================================
 
 import { COUNTRY_DIAL_CODES } from '@data/country-codes';
+import { recordFormSubmission } from './cms-forms';
 
 const env = (import.meta.env ?? {}) as Record<string, string | undefined>;
 
@@ -208,6 +209,7 @@ export const buildZohoFormData = (input: ZohoContactInput): FormData => {
  * sent at all (offline, DNS failure, a blocking extension).
  */
 export const submitContactToZoho = async (input: ZohoContactInput): Promise<void> => {
+  recordFormSubmission('contact', input);
   await fetch(ZOHO_CONTACT_FORM_ACTION, {
     method: 'POST',
     mode: 'no-cors',

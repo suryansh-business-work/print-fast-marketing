@@ -1,0 +1,59 @@
+---
+// /blog/ — every published post, newest first, with search and pagination.
+import BaseLayout from '@layouts/BaseLayout.astro';
+import ListingView from '../components/ListingView.astro';
+import { loadListing } from '../lib/listing';
+import { BLOG_DESCRIPTION, BLOG_TITLE, absolute, absoluteImage, blogHome, postPath, withPage } from '../lib/blog';
+
+const search = (Astro.url.searchParams.get('search') ?? '').trim().slice(0, 120) || undefined;
+const data = await loadListing(Astro, { search, withFeatured: true });
+
+const canonicalPath = withPage(blogHome(), data.page);
+const listed = [data.featured, ...data.posts].filter((p) => p !== null);
+const schema = {
+  '@context': 'https://schema.org',
+  '@type': 'Blog',
+  '@id': `${absolute(blogHome())}#blog`,
+  name: BLOG_TITLE,
+  description: BLOG_DESCRIPTION,
+  url: absolute(blogHome()),
+  publisher: { '@type': 'Organization', name: 'PrintFast Digital Marketing', url: absolute('/') },
+  blogPost: listed.map((p) => ({
+    '@type': 'BlogPosting',
+    headline: p.title,
+    url: absolute(postPath(p.slug)),
+    image: absoluteImage(p.coverImage),
+    datePublished: p.publishedAt ?? p.createdAt,
+    author: { '@type': 'Person', name: p.authorName || 'PrintFast' },
+  })),
+};
+---
+
+<BaseLayout
+  title={data.page > 1 ? `Blog · Page ${data.page}` : 'Blog: Marketing Ideas for Home-Service Businesses'}
+  description={BLOG_DESCRIPTION}
+  canonical={absolute(canonicalPath)}
+  noindex={Boolean(search) || data.state !== 'ok'}
+  keywords={['home service marketing blog', 'HVAC marketing', 'plumbing marketing', 'contractor SEO', 'Google Ads for contractors', 'PrintFast blog']}
+  breadcrumbs={[
+    { name: 'Home', href: '/' },
+    { name: 'Blog', href: blogHome() },
+  ]}
+  schema={schema}
+>
+  <link slot="head" rel="alternate" type="application/rss+xml" title={BLOG_TITLE} href={absolute('/blog/rss.xml')} />
+  <ListingView
+    data={data}
+    eyebrow="PrintFast Blog"
+    title="Marketing ideas that"
+    highlight="book more jobs."
+    description="Practical playbooks for HVAC, plumbing, roofing and electrical contractors: SEO, Google Ads, social media, direct mail and websites, written by the team that runs them every day."
+    basePath={blogHome()}
+    search={search}
+    gridTitle={search ? 'Search results' : 'Latest articles'}
+    breadcrumbs={[
+      { name: 'Home', href: '/' },
+      { name: 'Blog', href: blogHome() },
+    ]}
+  />
+</BaseLayout>

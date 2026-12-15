@@ -22,6 +22,7 @@
 import { appendZohoPhone, splitPhone } from './zoho-contact';
 
 import { submitCampaignForm } from './campaign-form';
+import { recordFormSubmission } from './cms-forms';
 
 /** The option lists, spelled exactly as Zoho stores them. The page renders these verbatim. */
 export const ZOHO_TRADES = [
@@ -116,5 +117,6 @@ export const buildTerritoryPlanFormData = (input: TerritoryPlanInput): FormData 
 };
 
 export const submitTerritoryPlanToZoho = async (input: TerritoryPlanInput): Promise<void> => {
+  recordFormSubmission('territory-plan', input);
   await submitCampaignForm('territory-plan', buildTerritoryPlanFormData(input));
 };

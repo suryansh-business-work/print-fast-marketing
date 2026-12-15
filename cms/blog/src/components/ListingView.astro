@@ -1,0 +1,147 @@
+---
+// The body of every listing page: hero + search, category chips, featured post,
+// card grid, pagination, empty/unavailable states and the closing CTA.
+import CTA from '@components/CTA.astro';
+import PostCard from './PostCard.astro';
+import Pagination from './Pagination.astro';
+import CategoryBar from './CategoryBar.astro';
+import StatusState from './StatusState.astro';
+import Breadcrumbs from './Breadcrumbs.astro';
+import type { ListingData } from '../lib/listing';
+import { blogHome, PAGE_SIZE } from '../lib/blog';
+
+export interface Props {
+  data: ListingData;
+  eyebrow: string;
+  eyebrowIcon?: string;
+  title: string;
+  highlight?: string;
+  description: string;
+  basePath: string;
+  activeCategory?: string;
+  search?: string;
+  breadcrumbs?: { name: string; href: string }[];
+  /** Heading above the grid. */
+  gridTitle?: string;
+}
+
+const {
+  data,
+  eyebrow,
+  eyebrowIcon = 'fa-pen-nib',
+  title,
+  highlight,
+  description,
+  basePath,
+  activeCategory,
+  search,
+  breadcrumbs,
+  gridTitle = 'Latest articles',
+} = Astro.props;
+
+const { state, posts, featured, categories, page, totalPages, total } = data;
+const params = { search };
+const firstShown = (page - 1) * PAGE_SIZE + 1;
+---
+
+<!-- Hero -->
+<section class="relative overflow-hidden">
+  <div aria-hidden="true" class="absolute inset-0 -z-10 bg-hero-radial"></div>
+  <div aria-hidden="true" class="absolute inset-0 -z-10 bg-grid-light bg-grid-32 opacity-40 [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]"></div>
+  <div class="container-pf pb-14 pt-10 sm:pb-16 lg:pb-20 lg:pt-14">
+    {breadcrumbs && <Breadcrumbs items={breadcrumbs} />}
+    <div class="mt-8 grid items-end gap-10 lg:grid-cols-12">
+      <div class="lg:col-span-7">
+        <p class="eyebrow"><i class:list={['fa-solid', eyebrowIcon, 'text-brand-600']} aria-hidden="true"></i> {eyebrow}</p>
+        <h1 class="heading-xl mt-4">
+          {title}{highlight && <> <span class="gradient-text">{highlight}</span></>}
+        </h1>
+        <p class="lead mt-5 max-w-2xl">{description}</p>
+      </div>
+      <div class="lg:col-span-5">
+        <form method="get" action={blogHome()} role="search" class="rounded-2xl bg-white p-2 ring-1 ring-ink-100 shadow-soft dark:bg-ink-900 dark:ring-ink-800">
+          <label for="blog-search" class="sr-only">Search articles</label>
+          <div class="flex items-center gap-2">
+            <span class="pl-3 text-ink-400" aria-hidden="true"><i class="fa-solid fa-magnifying-glass"></i></span>
+            <input
+              id="blog-search"
+              type="search"
+              name="search"
+              value={search ?? ''}
+              placeholder="Search articles, e.g. Google Ads"
+              maxlength="120"
+              class="min-w-0 flex-1 border-0 bg-transparent px-1 py-3 text-base text-ink-900 placeholder:text-ink-400 focus:ring-0 dark:text-ink-100"
+            />
+            <button type="submit" class="btn-primary px-5">Search</button>
+          </div>
+        </form>
+        {search && (
+          <p class="mt-3 text-sm text-ink-600">
+            {state === 'ok' ? `${total} result${total === 1 ? '' : 's'} for` : 'No results for'}
+            <strong class="text-ink-900">“{search}”</strong>.
+            <a href={blogHome()} class="ml-1 font-semibold text-brand-600 hover:text-brand-700">Clear search</a>
+          </p>
+        )}
+      </div>
+    </div>
+  </div>
+</section>
+
+<CategoryBar categories={categories} active={activeCategory} />
+
+<section class="section bg-ink-50/60">
+  <div class="container-pf">
+    {state === 'unavailable' && <StatusState kind="unavailable" backLink={false} />}
+
+    {state === 'empty' && (
+      <StatusState
+        kind="empty"
+        title={search ? `Nothing matches “${search}”` : 'No articles here yet'}
+        message={search ? 'Try a broader term, or browse a category above.' : 'New articles are on the way. In the meantime, browse the rest of the blog.'}
+      />
+    )}
+
+    {state === 'out-of-range' && (
+      <StatusState kind="empty" title="That page doesn’t exist" message={`There are only ${totalPages} page${totalPages === 1 ? '' : 's'} of articles here.`} />
+    )}
+
+    {state === 'ok' && (
+      <>
+        {featured && (
+          <div class="mb-14">
+            <PostCard post={featured} featured headingLevel="h2" />
+          </div>
+        )}
+
+        {posts.length > 0 && (
+          <>
+            <div class="flex flex-wrap items-end justify-between gap-4">
+              <h2 class="heading-md">{gridTitle}</h2>
+              <p class="text-sm text-ink-500">
+                Showing {firstShown}–{Math.min(firstShown + PAGE_SIZE - 1, total)} of {total}
+              </p>
+            </div>
+            <div class="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {posts.map((post) => <PostCard post={post} />)}
+            </div>
+          </>
+        )}
+
+        <Pagination page={page} totalPages={totalPages} basePath={basePath} params={params} />
+      </>
+    )}
+  </div>
+</section>
+
+<!-- The shared CTA h2 inherits white, but the global h2 base colour (navy) wins; force white on the navy card. -->
+<div class="[&_h2]:text-white">
+<CTA
+  variant="navy"
+  eyebrow="Ready to grow?"
+  title="Turn these ideas into"
+  highlight="booked jobs."
+  description="Our team builds and runs the SEO, ads, social and direct mail programs we write about, for home-service contractors in all 50 states. Get a free strategy call."
+  primaryCta={{ label: 'Get a free strategy call', href: '/contact-us/' }}
+  secondaryCta={{ label: 'Call 800-810-4818', href: 'tel:800-810-4818' }}
+/>
+</div>

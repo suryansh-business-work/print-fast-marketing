@@ -46,6 +46,40 @@ location ~ ${r.location} {
     )
     .join('\n');
 
+// Apps without a domain of their own are mounted onto another app's vhost at
+// fixed path prefixes (e.g. the CMS at print-fast.com/admin, /blog, /api/cms).
+const mountsFor = (appName) =>
+  manifest.apps
+    .filter((m) => m.mount?.app === appName)
+    .map((m) =>
+      m.mount.paths
+        .map((p) => {
+          const prefix = p.endsWith('/') ? p : `${p}/`;
+          const bare = prefix.replace(/\/+$/, '');
+          return `
+# ${m.title} — ${prefix} -> 127.0.0.1:${m.hostPort}
+location = ${bare} {
+    return 301 ${prefix};
+}
+location ^~ ${prefix} {
+    client_max_body_size ${m.mount.maxBodySize ?? m.maxBodySize ?? '10M'};
+    proxy_pass http://127.0.0.1:${m.hostPort};
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Connection "";
+    proxy_read_timeout 300s;
+    proxy_send_timeout 300s;
+    proxy_request_buffering off;
+}`;
+        })
+        .join('\n')
+    )
+    .join('\n')
+    .replace(/^(?=.)/, '\n');
+
 const snippet = (app) => `${banner}
 # ${app.title} — proxied to the container on 127.0.0.1:${app.hostPort}.
 
@@ -56,7 +90,7 @@ location /.well-known/acme-challenge/ {
     root /var/www/certbot;
     default_type "text/plain";
 }
-${redirectsFor(app.name)}
+${redirectsFor(app.name)}${mountsFor(app.name)}
 
 location / {
     proxy_pass http://127.0.0.1:${app.hostPort};
@@ -154,6 +188,10 @@ fs.mkdirSync(VHOST_DIR, { recursive: true });
 
 const written = [];
 for (const app of manifest.apps) {
+  if (!app.domain) {
+    written.push(`${app.mount?.paths?.join(' ')} -> mounted on ${app.mount?.app}`);
+    continue;
+  }
   fs.writeFileSync(path.join(SNIPPET_DIR, `pf-${app.name}.conf`), snippet(app));
   fs.writeFileSync(path.join(VHOST_DIR, `${app.domain}.conf`), vhost(app));
   written.push(app.domain);

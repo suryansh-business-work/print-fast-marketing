@@ -1,0 +1,53 @@
+---
+import { pageWindow, withPage } from '../lib/blog';
+
+export interface Props {
+  page: number;
+  totalPages: number;
+  basePath: string;
+  /** Extra query params to keep on every link, e.g. { search }. */
+  params?: Record<string, string | undefined>;
+}
+
+const { page, totalPages, basePath, params = {} } = Astro.props;
+const pages = pageWindow(page, totalPages);
+const href = (p: number) => withPage(basePath, p, params);
+
+const base = 'inline-flex h-11 min-w-11 items-center justify-center rounded-md px-3 text-sm font-bold transition-colors';
+const idle = 'bg-white text-ink-800 ring-1 ring-ink-200 hover:text-brand-600 hover:ring-brand-500 dark:bg-ink-900 dark:text-ink-100 dark:ring-ink-700';
+const disabled = 'bg-ink-50 text-ink-300 ring-1 ring-ink-100 cursor-not-allowed dark:bg-ink-900 dark:text-ink-600 dark:ring-ink-800';
+---
+
+{totalPages > 1 && (
+  <nav class="mt-14 flex flex-wrap items-center justify-center gap-2" aria-label="Pagination">
+    {page > 1 ? (
+      <a href={href(page - 1)} rel="prev" class:list={[base, idle, 'gap-2']}>
+        <i class="fa-solid fa-arrow-left text-xs" aria-hidden="true"></i> Prev
+      </a>
+    ) : (
+      <span class:list={[base, disabled, 'gap-2']} aria-disabled="true">
+        <i class="fa-solid fa-arrow-left text-xs" aria-hidden="true"></i> Prev
+      </span>
+    )}
+
+    {pages.map((p) =>
+      p === null ? (
+        <span class="px-1 text-ink-400" aria-hidden="true">…</span>
+      ) : p === page ? (
+        <span class:list={[base, 'bg-brand-500 text-white shadow-soft']} aria-current="page">{p}</span>
+      ) : (
+        <a href={href(p)} class:list={[base, idle]} aria-label={`Page ${p}`}>{p}</a>
+      ),
+    )}
+
+    {page < totalPages ? (
+      <a href={href(page + 1)} rel="next" class:list={[base, idle, 'gap-2']}>
+        Next <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+      </a>
+    ) : (
+      <span class:list={[base, disabled, 'gap-2']} aria-disabled="true">
+        Next <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+      </span>
+    )}
+  </nav>
+)}

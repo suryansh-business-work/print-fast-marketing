@@ -24,6 +24,7 @@
 // ============================================================================
 
 import { submitCampaignForm } from './campaign-form';
+import { recordFormSubmission } from './cms-forms';
 import type { HomeCareSelections } from './home-care-form';
 
 /** "Which services interest you?", spelled exactly as Zoho stores it. */
@@ -133,5 +134,6 @@ export const buildHomeCareFormData = (input: HomeCareQuoteInput): FormData => {
 };
 
 export const submitHomeCareQuoteToZoho = async (input: HomeCareQuoteInput): Promise<void> => {
+  recordFormSubmission('home-care', input);
   await submitCampaignForm('home-care', buildHomeCareFormData(input));
 };

@@ -42,6 +42,9 @@ jobs:
       - name: Build ROAS client and server
         run: pnpm build:roas
 
+      - name: Build CMS (admin portal, SSR blog, API)
+        run: pnpm --filter @print-fast/cms-admin --filter @print-fast/cms-blog --filter @print-fast/cms-server build
+
       - name: Nginx config is in sync with deploy/apps.json
         run: |
           set -euo pipefail
@@ -57,7 +60,7 @@ jobs:
         run: node scripts/manifest-secrets.mjs --check
 
       - name: Shell scripts parse
-        run: bash -n deploy/remote/provision.sh
+        run: bash -n deploy/remote/provision.sh && bash -n deploy/remote/mongo-setup.sh
 
       - name: Summary
         if: always()

@@ -185,6 +185,7 @@ const RAW_NAV_LINKS: NavLink[] = [
   { label: 'Print & Direct Mail', href: shopHref(''), external: true },
   // Same storefront the shop sub-nav's "Login to shop" button opens.
   { label: 'Shop', href: SHOP_LOGIN_URL, external: true, newTab: true },
+  { label: 'Blog', href: '/blog/' },
   { label: 'Who We Are', href: '/who-we-are/' },
   { label: 'Contact', href: '/contact-us/' },
 ];

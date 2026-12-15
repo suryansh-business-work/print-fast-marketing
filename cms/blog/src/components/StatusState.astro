@@ -1,0 +1,49 @@
+---
+// Friendly full-width message for empty results, missing posts and API outages.
+import { blogHome } from '../lib/blog';
+
+export interface Props {
+  kind: 'empty' | 'not-found' | 'unavailable';
+  title?: string;
+  message?: string;
+  /** Show the "back to blog" button (default true). */
+  backLink?: boolean;
+}
+
+const defaults = {
+  empty: {
+    icon: 'fa-magnifying-glass',
+    title: 'No articles found',
+    message: 'Try a different search or browse every category.',
+  },
+  'not-found': {
+    icon: 'fa-file-circle-question',
+    title: 'We couldn’t find that article',
+    message: 'It may have been moved or unpublished. The latest posts are just a click away.',
+  },
+  unavailable: {
+    icon: 'fa-screwdriver-wrench',
+    title: 'The blog is temporarily unavailable',
+    message: 'We’re having trouble loading articles right now. Please try again in a minute, or talk to our team directly.',
+  },
+} as const;
+
+const { kind, backLink = true } = Astro.props;
+const d = defaults[kind];
+const title = Astro.props.title ?? d.title;
+const message = Astro.props.message ?? d.message;
+---
+
+<div class="mx-auto max-w-2xl rounded-3xl bg-white px-6 py-14 text-center ring-1 ring-ink-100 shadow-soft dark:bg-ink-900 dark:ring-ink-800 sm:px-12">
+  <span class="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-brand-50 text-2xl text-brand-600">
+    <i class:list={['fa-solid', d.icon]} aria-hidden="true"></i>
+  </span>
+  <h2 class="mt-6 text-2xl font-extrabold sm:text-3xl">{title}</h2>
+  <p class="mx-auto mt-3 max-w-lg text-ink-600">{message}</p>
+  <div class="mt-8 flex flex-wrap justify-center gap-3">
+    {backLink && (
+      <a href={blogHome()} class="btn-primary"><i class="fa-solid fa-arrow-left text-xs" aria-hidden="true"></i> Back to the blog</a>
+    )}
+    <a href="/contact-us/" class="btn-outline">Talk to our team</a>
+  </div>
+</div>

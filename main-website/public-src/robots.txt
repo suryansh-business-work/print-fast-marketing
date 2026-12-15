@@ -5,6 +5,7 @@ User-agent: *
 Allow: /
 Disallow: /404
 Disallow: /api/
+Disallow: /admin/
 Disallow: /*?*utm_
 
 # AI / LLM crawlers — allow citation
@@ -21,5 +22,6 @@ User-agent: ClaudeBot
 Allow: /
 
 Sitemap: https://print-fast.com/sitemap.xml
+Sitemap: https://print-fast.com/blog/sitemap.xml
 Sitemap: https://print-fast.com/sitemap-index.xml
 Sitemap: https://print-fast.com/sitemap-0.xml

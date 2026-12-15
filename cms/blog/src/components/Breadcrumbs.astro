@@ -1,0 +1,26 @@
+---
+export interface Props {
+  items: { name: string; href: string }[];
+}
+const { items } = Astro.props;
+---
+
+<nav aria-label="Breadcrumb" class="text-sm">
+  <ol class="flex flex-wrap items-center gap-x-2 gap-y-1 text-ink-500">
+    {items.map((item, i) => {
+      const last = i === items.length - 1;
+      return (
+        <li class="inline-flex min-w-0 items-center gap-2">
+          {i > 0 && <i class="fa-solid fa-chevron-right text-[10px] text-ink-300" aria-hidden="true"></i>}
+          {last ? (
+            <span aria-current="page" class="max-w-[26ch] truncate font-semibold text-ink-800 sm:max-w-[48ch]">{item.name}</span>
+          ) : (
+            <a href={item.href} class="hover:text-brand-600">
+              {i === 0 && <i class="fa-solid fa-house mr-1 text-xs" aria-hidden="true"></i>}{item.name}
+            </a>
+          )}
+        </li>
+      );
+    })}
+  </ol>
+</nav>

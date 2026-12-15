@@ -6,6 +6,9 @@ packages:
   - 'shop-website'
   - 'roas/client'
   - 'roas/server'
+  - 'cms/server'
+  - 'cms/admin'
+  - 'cms/blog'
 # Native/postinstall builds these packages genuinely need:
 #   esbuild  — Vite/Astro bundling      sharp    — Astro image optimization
 #   @parcel/watcher — astro dev watcher  bcrypt  — ROAS password hashing

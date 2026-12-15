@@ -9,6 +9,7 @@ provisions the server.
 | `print-fast-shop` | 127.0.0.1:9001 | `shop.print-fast.com` | `/healthz` |
 | `roas-client` | 127.0.0.1:9002 | `roas.print-fast.com` | `/` |
 | `roas-server` | 127.0.0.1:9003 | `roas-server.print-fast.com` | `/api/v1/health` |
+| `print-fast-cms` | 127.0.0.1:9004 | `print-fast.com/{admin,blog,api/cms,media}/` (mounted) | `/api/cms/health` |
 
 Containers only ever bind to loopback. Host Nginx terminates TLS and proxies.
 
@@ -75,6 +76,10 @@ Settings → Secrets and variables → Actions.
 | `VITE_GOOGLE_MAPS_API_KEY` | If maps are used | ROAS client (build-time) |
 | `OPENAI_API_KEY` | Optional | ROAS (future) |
 | `SERVICE_TITAN_APP_KEY` | Optional | ROAS integrations |
+| `CMS_MONGODB_URI` | Yes | CMS → `pf-mongo` on `pf-net` |
+| `CMS_JWT_SECRET` | Yes | CMS sessions + SMTP password encryption |
+| `CMS_ADMIN_PASSWORD` | First boot | CMS owner `admin@print-fast.com` |
+| `CMS_SMTP_PASS` | First boot | Default CMS SMTP (Fastmail) |
 
 Empty or unset secrets are skipped rather than passed as empty strings.
 

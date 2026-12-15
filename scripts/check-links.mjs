@@ -26,6 +26,15 @@ const walk = (dir, out = []) => {
   return out;
 };
 
+// Paths another app serves on the same domain (deploy/apps.json "mount"), e.g.
+// the CMS at print-fast.com/blog/ — real links, just not files in this dist/.
+const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'deploy', 'apps.json'), 'utf8'));
+const APP_BY_DIR = { 'main-website': 'print-fast-main', 'shop-website': 'print-fast-shop' };
+const mountedPrefixes = (dir) =>
+  manifest.apps
+    .filter((a) => a.mount?.app === APP_BY_DIR[dir])
+    .flatMap((a) => a.mount.paths.map((p) => (p.endsWith('/') ? p : `${p}/`)));
+
 let failures = 0;
 
 for (const app of targets) {
@@ -37,6 +46,7 @@ for (const app of targets) {
   }
 
   const htmlFiles = walk(dist).filter((f) => f.endsWith('.html'));
+  const mounted = mountedPrefixes(app);
   const broken = new Map(); // href -> Set of pages referencing it
 
   for (const file of htmlFiles) {
@@ -45,6 +55,7 @@ for (const app of targets) {
 
     for (const match of html.matchAll(/\shref="(\/[^"#?]*)"/g)) {
       const href = match[1];
+      if (mounted.some((p) => href === p.replace(/\/$/, '') || href.startsWith(p))) continue;
       // Strip the trailing slash convention: /foo/ -> dist/foo/index.html
       const candidates = [
         path.join(dist, href),

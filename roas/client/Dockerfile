@@ -13,6 +13,9 @@ COPY main-website/package.json main-website/
 COPY shop-website/package.json shop-website/
 COPY roas/client/package.json roas/client/
 COPY roas/server/package.json roas/server/
+COPY cms/server/package.json cms/server/
+COPY cms/admin/package.json cms/admin/
+COPY cms/blog/package.json cms/blog/
 RUN pnpm install --frozen-lockfile --filter roas-printfast-client...
 
 COPY . .

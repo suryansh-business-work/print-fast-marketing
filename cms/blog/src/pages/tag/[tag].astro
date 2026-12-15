@@ -1,0 +1,47 @@
+---
+// /blog/tag/<slug>/ — posts with one tag.
+import BaseLayout from '@layouts/BaseLayout.astro';
+import ListingView from '../../components/ListingView.astro';
+import { loadListing } from '../../lib/listing';
+import { absolute, blogHome, safeDecode, slugify, tagPath, unslugify, withPage } from '../../lib/blog';
+
+const slug = slugify(safeDecode(Astro.params.tag ?? ''));
+const data = await loadListing(Astro, { tag: slug });
+
+// Show the tag as the author wrote it when any listed post carries it.
+const name =
+  [data.featured, ...data.posts].flatMap((p) => p?.tags ?? []).find((t) => slugify(t) === slug) ?? unslugify(slug);
+
+const path = tagPath(slug);
+const breadcrumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Blog', href: blogHome() },
+  { name: `#${name}`, href: path },
+];
+---
+
+<BaseLayout
+  title={`Articles tagged “${name}”${data.page > 1 ? ` · Page ${data.page}` : ''}`}
+  description={`PrintFast articles about ${name} for home-service businesses.`}
+  canonical={absolute(withPage(path, data.page))}
+  noindex={data.state !== 'ok'}
+  breadcrumbs={breadcrumbs}
+  schema={{
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: `${name} · PrintFast Blog`,
+    url: absolute(path),
+    isPartOf: { '@id': `${absolute(blogHome())}#blog` },
+  }}
+>
+  <ListingView
+    data={data}
+    eyebrow="Tag"
+    eyebrowIcon="fa-hashtag"
+    title={`#${name}`}
+    description={`Articles tagged ${name}.${data.total ? ` ${data.total} article${data.total === 1 ? '' : 's'}.` : ''}`}
+    basePath={path}
+    gridTitle={`Tagged ${name}`}
+    breadcrumbs={breadcrumbs}
+  />
+</BaseLayout>

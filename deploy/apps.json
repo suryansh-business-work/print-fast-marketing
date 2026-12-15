@@ -104,6 +104,45 @@
         "OPENAI_API_KEY=@secret:OPENAI_API_KEY",
         "SERVICE_TITAN_APP_KEY=@secret:SERVICE_TITAN_APP_KEY"
       ]
+    },
+    {
+      "$comment": "No domain of its own: mounted onto print-fast.com at the paths below (admin portal, SSR blog, CMS API, uploaded media). MongoDB is the pf-mongo container on the private pf-net network, set up once with deploy/remote/mongo-setup.sh.",
+      "name": "print-fast-cms",
+      "title": "CMS — admin portal, blog and API",
+      "image": "print-fast-cms",
+      "dockerfile": "cms/Dockerfile",
+      "mount": {
+        "app": "print-fast-main",
+        "paths": ["/admin/", "/blog/", "/api/cms/", "/media/"],
+        "maxBodySize": "500M"
+      },
+      "hostPort": 9004,
+      "containerPort": 9004,
+      "healthPath": "/api/cms/health",
+      "network": "pf-net",
+      "buildArgs": {
+        "PUBLIC_MAIN_SITE_URL": "https://print-fast.com",
+        "PUBLIC_SHOP_SITE_URL": "https://shop.print-fast.com",
+        "PUBLIC_ROAS_APP_URL": "https://roas.print-fast.com",
+        "PUBLIC_ROAS_API_URL": "https://roas-server.print-fast.com"
+      },
+      "volumes": [
+        "pf-cms-uploads:/app/uploads"
+      ],
+      "env": [
+        "NODE_ENV=production",
+        "CMS_PORT=9004",
+        "CMS_PUBLIC_URL=https://print-fast.com",
+        "CMS_MONGODB_URI=@secret:CMS_MONGODB_URI",
+        "CMS_JWT_SECRET=@secret:CMS_JWT_SECRET",
+        "CMS_ADMIN_EMAIL=admin@print-fast.com",
+        "CMS_ADMIN_PASSWORD=@secret:CMS_ADMIN_PASSWORD",
+        "CMS_SMTP_HOST=smtp.fastmail.com",
+        "CMS_SMTP_PORT=587",
+        "CMS_SMTP_USER=marketing@print-fast.com",
+        "CMS_SMTP_PASS=@secret:CMS_SMTP_PASS",
+        "CMS_SMTP_FROM_NAME=PrintFast"
+      ]
     }
   ],
   "legacy": {

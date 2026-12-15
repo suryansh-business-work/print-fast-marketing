@@ -180,6 +180,10 @@ jobs:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       SERVICE_TITAN_APP_KEY: ${{ secrets.SERVICE_TITAN_APP_KEY }}
       VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
+      CMS_MONGODB_URI: ${{ secrets.CMS_MONGODB_URI }}
+      CMS_JWT_SECRET: ${{ secrets.CMS_JWT_SECRET }}
+      CMS_ADMIN_PASSWORD: ${{ secrets.CMS_ADMIN_PASSWORD }}
+      CMS_SMTP_PASS: ${{ secrets.CMS_SMTP_PASS }}
 
     steps:
       - uses: actions/checkout@v4
@@ -312,7 +316,9 @@ jobs:
 
           FAILED=0
           for NAME in $ONLY_APPS; do
-            DOMAIN="$(jq -r --arg n "$NAME" '.apps[] | select(.name==$n) | .domain' deploy/apps.json)"
+            # A mounted app (no domain of its own) is checked through its host app's domain.
+            DOMAIN="$(jq -r --arg n "$NAME" '.apps as $all | .apps[] | select(.name==$n)
+              | .domain // (.mount.app as $m | $all[] | select(.name==$m) | .domain)' deploy/apps.json)"
             HEALTH="$(jq -r --arg n "$NAME" '.apps[] | select(.name==$n) | .healthPath' deploy/apps.json)"
 
             DOMAIN_IPS="$(getent ahostsv4 "$DOMAIN" | awk '{print $1}' | sort -u || true)"
@@ -346,7 +352,9 @@ jobs:
             echo "| --- | --- | --- | --- |"
             for NAME in ${{ needs.prepare.outputs.apps }}; do
               jq -r --arg n "$NAME" --arg sha "${{ github.sha }}" \
-                '.apps[] | select(.name==$n) | "| \(.name) | https://\(.domain) | \(.hostPort) | \(.image):\($sha[0:7]) |"' \
+                '.apps as $all | .apps[] | select(.name==$n)
+                  | (.domain // ((.mount.app as $m | $all[] | select(.name==$m) | .domain) + (.mount.paths | join(" ")))) as $d
+                  | "| \(.name) | https://\($d) | \(.hostPort) | \(.image):\($sha[0:7]) |"' \
                 deploy/apps.json
             done
           } >> "$GITHUB_STEP_SUMMARY"

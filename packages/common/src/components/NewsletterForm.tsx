@@ -1,6 +1,7 @@
 import { Formik, Form, Field, ErrorMessage } from 'formik';
 import * as Yup from 'yup';
 import { useState } from 'react';
+import { recordFormSubmission } from '@config/cms-forms';
 
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -24,7 +25,9 @@ export default function NewsletterForm() {
     <Formik
       initialValues={{ email: '' }}
       validationSchema={schema}
-      onSubmit={async (_values, helpers) => {
+      onSubmit={async (values, helpers) => {
+        // Recorded in the CMS (print-fast.com/admin → Form submissions).
+        recordFormSubmission('newsletter', { email: values.email.trim() });
         await new Promise((r) => setTimeout(r, 600));
         helpers.resetForm();
         setDone(true);

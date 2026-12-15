@@ -1,0 +1,53 @@
+---
+export interface Props {
+  url: string;
+  title: string;
+}
+const { url, title } = Astro.props;
+const u = encodeURIComponent(url);
+const t = encodeURIComponent(title);
+const links = [
+  { label: 'Share on X', icon: 'fa-x-twitter', href: `https://twitter.com/intent/tweet?url=${u}&text=${t}` },
+  { label: 'Share on LinkedIn', icon: 'fa-linkedin-in', href: `https://www.linkedin.com/sharing/share-offsite/?url=${u}` },
+  { label: 'Share on Facebook', icon: 'fa-facebook-f', href: `https://www.facebook.com/sharer/sharer.php?u=${u}` },
+];
+const btn =
+  'inline-grid h-10 w-10 place-items-center rounded-full bg-white text-ink-700 ring-1 ring-ink-200 transition-colors hover:bg-brand-500 hover:text-white hover:ring-brand-500 dark:bg-ink-800 dark:text-ink-100 dark:ring-ink-700';
+---
+
+<div class="flex flex-wrap items-center gap-2">
+  {links.map((l) => (
+    <a href={l.href} target="_blank" rel="noopener noreferrer" class={btn} aria-label={l.label} title={l.label}>
+      <i class:list={['fa-brands', l.icon]} aria-hidden="true"></i>
+    </a>
+  ))}
+  <button type="button" class={btn} data-copy-url={url} aria-label="Copy link" title="Copy link">
+    <i class="fa-solid fa-link" aria-hidden="true"></i>
+  </button>
+  <span class="sr-only" role="status" aria-live="polite" data-copy-status></span>
+</div>
+
+<script>
+  document.querySelectorAll<HTMLButtonElement>('[data-copy-url]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const url = button.dataset.copyUrl ?? window.location.href;
+      const icon = button.querySelector('i');
+      const status = button.parentElement?.querySelector<HTMLElement>('[data-copy-status]');
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        const field = document.createElement('textarea');
+        field.value = url;
+        document.body.appendChild(field);
+        field.select();
+        document.execCommand('copy');
+        field.remove();
+      }
+      if (status) status.textContent = 'Link copied';
+      if (icon) {
+        icon.className = 'fa-solid fa-check';
+        setTimeout(() => (icon.className = 'fa-solid fa-link'), 1800);
+      }
+    });
+  });
+</script>

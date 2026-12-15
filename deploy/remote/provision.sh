@@ -124,6 +124,16 @@ for NAME in "${APP_NAMES[@]}"; do
     RUN_ARGS+=(-v "$VOLUME")
   done < <(jq -r '.volumes[]?' <<< "$APP" | strip_cr)
 
+  # Private Docker network (e.g. pf-net, where the pf-mongo container lives).
+  NETWORK="$(jq -r '.network // empty' <<< "$APP" | strip_cr)"
+  if [[ -n "$NETWORK" ]]; then
+    docker network inspect "$NETWORK" >/dev/null 2>&1 || docker network create "$NETWORK" >/dev/null
+    RUN_ARGS+=(--network "$NETWORK")
+    if [[ "$NETWORK" == pf-net ]] && ! docker ps --format '{{.Names}}' | grep -Fxq pf-mongo; then
+      warn "${NAME}: pf-mongo is not running on pf-net — run deploy/remote/mongo-setup.sh once on this server"
+    fi
+  fi
+
   docker rm -f "$NAME" >/dev/null 2>&1 || true
   if ! docker run -d \
     --name "$NAME" \
@@ -196,7 +206,7 @@ done < <(jq -r '.legacy.certificates[]?' "$MANIFEST" | strip_cr)
 rm -f /etc/nginx/sites-enabled/default
 
 # Hostnames this deployment is authoritative for.
-mapfile -t OWNED_HOSTS < <(jq -r '.apps[] | .domain, (.aliases[]?)' "$MANIFEST" | strip_cr)
+mapfile -t OWNED_HOSTS < <(jq -r '.apps[] | select(.domain) | .domain, (.aliases[]?)' "$MANIFEST" | strip_cr)
 
 # Every hostname listed in any server_name directive in $1, one per line.
 # Comments are stripped and newlines flattened first, so a directive is found
@@ -404,7 +414,9 @@ rm -f "$ENV_FILE"
 
 log "Done"
 for NAME in "${APP_NAMES[@]}"; do
-  DOMAIN="$(jq -r --arg n "$NAME" '.apps[] | select(.name == $n) | .domain' "$MANIFEST" | strip_cr)"
+  # Mounted apps report the host app's domain plus their first path.
+  DOMAIN="$(jq -r --arg n "$NAME" '.apps as $all | .apps[] | select(.name == $n)
+    | .domain // ((.mount.app as $m | $all[] | select(.name == $m) | .domain) + (.mount.paths[0] // ""))' "$MANIFEST" | strip_cr)"
   STATUS="ok"
   for BAD in ${FAILED_APPS[@]+"${FAILED_APPS[@]}"}; do
     [[ "$BAD" == "$NAME" ]] && STATUS="FAILED"

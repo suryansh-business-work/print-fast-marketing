@@ -1,0 +1,59 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+// One .env at the monorepo root feeds every app: walk up until we find it.
+for (let dir = here, i = 0; i < 6; i++, dir = path.dirname(dir)) {
+  const file = path.join(dir, '.env');
+  if (fs.existsSync(file)) {
+    dotenv.config({ path: file });
+    break;
+  }
+}
+
+const env = (key: string, fallback = ''): string => (process.env[key] ?? '').trim() || fallback;
+const isProd = env('NODE_ENV') === 'production';
+
+// Server source sits at cms/server/{src,dist}; the sibling apps build next to it.
+const cmsRoot = path.resolve(here, '..', '..');
+
+const jwtSecret = env('CMS_JWT_SECRET');
+if (isProd && jwtSecret.length < 32) {
+  throw new Error('CMS_JWT_SECRET must be set (32+ chars) in production');
+}
+
+export const config = {
+  isProd,
+  // Not PORT: the shared root .env already uses PORT for the ROAS API.
+  port: Number(env('CMS_PORT', '9004')),
+  mongoUri: env('CMS_MONGODB_URI', 'mongodb://127.0.0.1:27017/printfast_cms'),
+  jwtSecret: jwtSecret || 'dev-only-insecure-secret-change-me-0123456789',
+  sessionDays: 7,
+  /** Public origin used to build links inside e-mails. */
+  publicUrl: env('CMS_PUBLIC_URL', 'https://print-fast.com').replace(/\/+$/, ''),
+  uploadsDir: path.resolve(env('CMS_UPLOADS_DIR', path.join(cmsRoot, 'server', 'uploads'))),
+  adminDist: path.resolve(env('CMS_ADMIN_DIST', path.join(cmsRoot, 'admin', 'dist'))),
+  blogDist: path.resolve(env('CMS_BLOG_DIST', path.join(cmsRoot, 'blog', 'dist'))),
+  corsOrigins: env(
+    'CMS_CORS_ORIGINS',
+    'https://print-fast.com,https://www.print-fast.com,https://shop.print-fast.com,http://localhost:9000,http://localhost:9001',
+  )
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean),
+  seed: {
+    adminEmail: env('CMS_ADMIN_EMAIL').toLowerCase(),
+    adminPassword: env('CMS_ADMIN_PASSWORD'),
+    adminName: env('CMS_ADMIN_NAME', 'PrintFast Admin'),
+    smtp: {
+      host: env('CMS_SMTP_HOST'),
+      port: Number(env('CMS_SMTP_PORT', '587')),
+      user: env('CMS_SMTP_USER'),
+      pass: env('CMS_SMTP_PASS'),
+      fromName: env('CMS_SMTP_FROM_NAME', 'PrintFast'),
+    },
+  },
+};

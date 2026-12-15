@@ -1,0 +1,17 @@
+---
+// Any /blog/... path that matches no route.
+import BaseLayout from '@layouts/BaseLayout.astro';
+import StatusState from '../components/StatusState.astro';
+
+Astro.response.status = 404;
+Astro.response.headers.set('Cache-Control', 'no-store');
+---
+
+<BaseLayout title="Page not found" description="This page of the PrintFast blog could not be found." noindex>
+  <section class="relative overflow-hidden">
+    <div aria-hidden="true" class="absolute inset-0 -z-10 bg-hero-radial"></div>
+    <div class="container-pf py-20 sm:py-24">
+      <StatusState kind="not-found" title="We couldn’t find that page" message="The link may be old or mistyped. The latest articles are on the blog home." />
+    </div>
+  </section>
+</BaseLayout>

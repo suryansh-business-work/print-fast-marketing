@@ -1,0 +1,358 @@
+---
+// /blog/<slug>/ — one post, rendered from the CMS on every request.
+import BaseLayout from '@layouts/BaseLayout.astro';
+import CTA from '@components/CTA.astro';
+import PostCard from '../components/PostCard.astro';
+import Breadcrumbs from '../components/Breadcrumbs.astro';
+import StatusState from '../components/StatusState.astro';
+import ShareButtons from '../components/ShareButtons.astro';
+import { getPost, isNotFound, listPosts, type Post } from '../lib/cms';
+import {
+  absolute,
+  absoluteImage,
+  blogHome,
+  categoryPath,
+  formatDate,
+  postPath,
+  safeDecode,
+  setCache,
+  tagPath,
+} from '../lib/blog';
+
+const slug = safeDecode(Astro.params.slug ?? '').toLowerCase();
+
+let post: Post | null = null;
+let related: Post[] = [];
+let state: 'ok' | 'not-found' | 'unavailable' = 'ok';
+
+try {
+  const data = await getPost(slug);
+  post = data.post;
+  related = (data.related ?? []).filter((p) => p.slug !== slug).slice(0, 3);
+} catch (err) {
+  state = isNotFound(err) ? 'not-found' : 'unavailable';
+  if (!isNotFound(err)) console.error('[blog] post failed:', err instanceof Error ? err.message : err);
+}
+
+// On a miss, suggest the latest posts (best effort; never fails the page).
+let suggestions: Post[] = [];
+if (state === 'not-found') {
+  suggestions = await listPosts({ limit: 3 }).then((r) => r.items, () => []);
+}
+
+if (state === 'ok') {
+  setCache(Astro, 'public');
+} else {
+  Astro.response.status = state === 'not-found' ? 404 : 503;
+  setCache(Astro, 'no-store');
+}
+
+const canonical = absolute(postPath(slug));
+const published = post ? post.publishedAt ?? post.createdAt : undefined;
+const dateLabel = formatDate(published);
+const updatedLabel = post && formatDate(post.updatedAt) !== dateLabel ? formatDate(post.updatedAt) : '';
+const description = post ? post.seoDescription || post.excerpt : undefined;
+const breadcrumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Blog', href: blogHome() },
+  ...(post ? [{ name: post.title, href: postPath(post.slug) }] : []),
+];
+const initials = (post?.authorName || 'PrintFast')
+  .split(/\s+/)
+  .map((w) => w[0])
+  .join('')
+  .slice(0, 2)
+  .toUpperCase();
+
+const schema = post
+  ? {
+      '@context': 'https://schema.org',
+      '@type': 'BlogPosting',
+      '@id': `${canonical}#article`,
+      mainEntityOfPage: { '@type': 'WebPage', '@id': canonical },
+      headline: post.seoTitle || post.title,
+      description,
+      image: absoluteImage(post.coverImage),
+      datePublished: published,
+      dateModified: post.updatedAt,
+      author: { '@type': 'Person', name: post.authorName || 'PrintFast' },
+      publisher: {
+        '@type': 'Organization',
+        name: 'PrintFast Digital Marketing',
+        logo: { '@type': 'ImageObject', url: absolute('/logo/pf-bp-logo-light.png') },
+      },
+      articleSection: post.categories[0],
+      keywords: post.tags.join(', ') || undefined,
+      timeRequired: post.readingMinutes ? `PT${post.readingMinutes}M` : undefined,
+      isPartOf: { '@id': `${absolute(blogHome())}#blog` },
+    }
+  : undefined;
+---
+
+{post ? (
+  <BaseLayout
+    title={post.seoTitle || post.title}
+    description={description}
+    canonical={canonical}
+    ogImage={post.coverImage ?? undefined}
+    ogType="article"
+    author={post.authorName || undefined}
+    keywords={post.tags.length ? post.tags : undefined}
+    publishedTime={published}
+    modifiedTime={post.updatedAt}
+    breadcrumbs={breadcrumbs}
+    schema={schema}
+  >
+    <link slot="head" rel="alternate" type="application/rss+xml" title="PrintFast Blog" href={absolute('/blog/rss.xml')} />
+
+    <!-- Article header -->
+    <section class="relative overflow-hidden">
+      <div aria-hidden="true" class="absolute inset-0 -z-10 bg-hero-radial"></div>
+      <div aria-hidden="true" class="absolute inset-0 -z-10 bg-grid-light bg-grid-32 opacity-40 [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]"></div>
+      <div class="container-pf pb-10 pt-10 lg:pt-14">
+        <Breadcrumbs items={breadcrumbs} />
+        <div class="mt-8 max-w-4xl">
+          {post.categories.length > 0 && (
+            <ul class="flex flex-wrap gap-2" aria-label="Categories">
+              {post.categories.map((c) => (
+                <li>
+                  <a href={categoryPath(c)} class="eyebrow transition-colors hover:bg-brand-500 hover:text-white">
+                    <i class="fa-solid fa-folder-open text-[10px]" aria-hidden="true"></i> {c}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+          <h1 class="mt-5 text-3xl font-extrabold leading-[1.12] sm:text-4xl lg:text-5xl">{post.title}</h1>
+          {post.excerpt && <p class="lead mt-5 max-w-3xl">{post.excerpt}</p>}
+
+          <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-ink-600">
+            <span class="inline-flex items-center gap-3">
+              <span class="grid h-10 w-10 place-items-center rounded-full bg-ink-900 text-xs font-extrabold text-white ring-2 ring-brand-500/60" aria-hidden="true">{initials}</span>
+              <span>
+                <span class="block text-xs uppercase tracking-wide text-ink-500">Written by</span>
+                <span class="font-bold text-ink-900">{post.authorName || 'PrintFast Team'}</span>
+              </span>
+            </span>
+            {dateLabel && (
+              <span class="inline-flex items-center gap-2">
+                <i class="fa-solid fa-calendar-days text-brand-500" aria-hidden="true"></i>
+                <time datetime={published}>{dateLabel}</time>
+              </span>
+            )}
+            {post.readingMinutes > 0 && (
+              <span class="inline-flex items-center gap-2">
+                <i class="fa-solid fa-clock text-brand-500" aria-hidden="true"></i> {post.readingMinutes} min read
+              </span>
+            )}
+            {updatedLabel && (
+              <span class="inline-flex items-center gap-2 text-ink-500">
+                <i class="fa-solid fa-rotate text-ink-400" aria-hidden="true"></i> Updated <time datetime={post.updatedAt}>{updatedLabel}</time>
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    {post.coverImage && (
+      <div class="container-pf">
+        <figure class="overflow-hidden rounded-3xl bg-ink-100 ring-1 ring-ink-100 shadow-soft dark:ring-ink-800">
+          <img
+            src={post.coverImage}
+            alt={post.coverImageAlt || post.title}
+            width="1600"
+            height="840"
+            decoding="async"
+            fetchpriority="high"
+            class="aspect-[16/9] max-h-[620px] w-full object-cover"
+          />
+        </figure>
+      </div>
+    )}
+
+    <!-- Body + sidebar -->
+    <section class="section-tight">
+      <div class="container-pf grid gap-12 lg:grid-cols-12">
+        <article class="min-w-0 lg:col-span-8">
+          <div
+            class="pf-article prose prose-pf prose-lg max-w-none dark:prose-invert
+                   prose-headings:font-display prose-headings:font-extrabold prose-headings:tracking-tight prose-headings:scroll-mt-28
+                   prose-h2:mt-12 prose-h2:text-3xl prose-h3:text-2xl
+                   prose-a:font-semibold prose-a:underline-offset-4 hover:prose-a:text-brand-700 dark:hover:prose-a:text-brand-300
+                   prose-img:rounded-2xl prose-img:shadow-soft
+                   prose-code:rounded prose-code:bg-ink-100 prose-code:px-1.5 prose-code:py-0.5 prose-code:font-semibold
+                   prose-code:before:content-none prose-code:after:content-none dark:prose-code:bg-ink-800
+                   prose-pre:rounded-2xl prose-pre:shadow-soft
+                   prose-th:text-ink-900 dark:prose-th:text-white
+                   prose-li:marker:text-brand-500"
+            set:html={post.content}
+          />
+
+          {post.tags.length > 0 && (
+            <div class="mt-12 flex flex-wrap items-center gap-2 border-t border-ink-100 pt-8">
+              <span class="mr-2 text-sm font-bold uppercase tracking-wide text-ink-500">Tags</span>
+              {post.tags.map((t) => (
+                <a href={tagPath(t)} class="inline-flex items-center rounded-full bg-ink-50 px-3 py-1.5 text-sm font-semibold text-ink-700 ring-1 ring-ink-200 transition-colors hover:bg-brand-50 hover:text-brand-700 hover:ring-brand-300 dark:bg-ink-900 dark:text-ink-200 dark:ring-ink-700">
+                  #{t}
+                </a>
+              ))}
+            </div>
+          )}
+
+          <div class="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-ink-50 p-5 ring-1 ring-ink-100 dark:bg-ink-900 dark:ring-ink-800">
+            <p class="font-display text-base font-bold text-ink-900">Found this useful? Share it.</p>
+            <ShareButtons url={canonical} title={post.title} />
+          </div>
+        </article>
+
+        <aside class="lg:col-span-4">
+          <div class="space-y-6 lg:sticky lg:top-28">
+            <div class="card p-6">
+              <p class="text-sm font-bold uppercase tracking-wide text-ink-500">Share this article</p>
+              <div class="mt-4"><ShareButtons url={canonical} title={post.title} /></div>
+            </div>
+            <div class="relative overflow-hidden rounded-2xl bg-ink-900 p-7 text-white shadow-soft">
+              <span aria-hidden="true" class="absolute -right-16 -top-16 h-44 w-44 rounded-full bg-brand-500/30 blur-3xl"></span>
+              <i class="fa-solid fa-bullhorn relative text-3xl text-brand-500" aria-hidden="true"></i>
+              <p class="relative mt-4 font-display text-xl font-extrabold leading-snug text-white">Want this working for your business?</p>
+              <p class="relative mt-3 text-sm leading-relaxed text-white/80">
+                PrintFast runs SEO, ads, social and direct mail for home-service contractors. Get a free, no-pressure strategy call.
+              </p>
+              <a href="/contact-us/" class="btn relative mt-6 w-full bg-brand-500 text-white hover:bg-brand-600">
+                Get a free strategy call <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+              </a>
+              <a href="tel:800-810-4818" class="relative mt-4 flex items-center justify-center gap-2 text-sm font-bold text-white/90 hover:text-white">
+                <i class="fa-solid fa-phone text-brand-500" aria-hidden="true"></i> 800-810-4818
+              </a>
+            </div>
+            <a href={blogHome()} class="inline-flex items-center gap-2 text-sm font-bold text-brand-600 hover:text-brand-700">
+              <i class="fa-solid fa-arrow-left text-xs" aria-hidden="true"></i> All articles
+            </a>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    {related.length > 0 && (
+      <section class="section bg-ink-50/60">
+        <div class="container-pf">
+          <div class="flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p class="eyebrow"><i class="fa-solid fa-bolt text-brand-600" aria-hidden="true"></i> Keep reading</p>
+              <h2 class="heading-md mt-4">Related articles</h2>
+            </div>
+            <a href={blogHome()} class="btn-outline">View all articles</a>
+          </div>
+          <div class="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {related.map((p) => <PostCard post={p} />)}
+          </div>
+        </div>
+      </section>
+    )}
+
+    <div class="[&_h2]:text-white">
+    <CTA
+      variant="navy"
+      eyebrow="Let’s grow together"
+      title="Ready to book"
+      highlight="more jobs?"
+      description="Talk to the team behind this article. We’ll review your marketing and show you where the next calls are coming from."
+      primaryCta={{ label: 'Contact us', href: '/contact-us/' }}
+      secondaryCta={{ label: 'More articles', href: blogHome() }}
+    />
+    </div>
+  </BaseLayout>
+) : (
+  <BaseLayout
+    title={state === 'not-found' ? 'Article not found' : 'Blog temporarily unavailable'}
+    description="This PrintFast blog article could not be found."
+    noindex
+    breadcrumbs={breadcrumbs}
+  >
+    <section class="relative overflow-hidden">
+      <div aria-hidden="true" class="absolute inset-0 -z-10 bg-hero-radial"></div>
+      <div class="container-pf py-16 sm:py-20">
+        <Breadcrumbs items={breadcrumbs} />
+        <div class="mt-10">
+          <StatusState kind={state === 'not-found' ? 'not-found' : 'unavailable'} />
+        </div>
+      </div>
+    </section>
+    {suggestions.length > 0 && (
+      <section class="section bg-ink-50/60">
+        <div class="container-pf">
+          <h2 class="heading-md">Latest articles</h2>
+          <div class="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {suggestions.map((p) => <PostCard post={p} />)}
+          </div>
+        </div>
+      </section>
+    )}
+  </BaseLayout>
+)}
+
+<style is:global>
+  /* CMS HTML: things Tailwind Typography leaves to us. */
+  .pf-article iframe,
+  .pf-article video,
+  .pf-article embed {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    border: 0;
+    border-radius: 1rem;
+    margin: 2em 0;
+    box-shadow: 0 10px 30px -12px rgba(237, 28, 36, 0.2);
+  }
+  .pf-article img {
+    height: auto;
+    max-width: 100%;
+  }
+  .pf-article figure figcaption {
+    text-align: center;
+  }
+  .pf-article blockquote {
+    position: relative;
+    border-left-width: 4px;
+    border-radius: 0 1rem 1rem 0;
+    background: #fef2f2;
+    padding: 1.25em 1.5em 1.25em 1.75em;
+    font-style: normal;
+    font-weight: 600;
+  }
+  .pf-article blockquote p:first-of-type::before,
+  .pf-article blockquote p:last-of-type::after {
+    content: none;
+  }
+  .dark .pf-article blockquote {
+    background: rgba(237, 28, 36, 0.1);
+  }
+  .pf-article table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    font-size: 0.95em;
+  }
+  @media (min-width: 768px) {
+    .pf-article table {
+      display: table;
+      width: 100%;
+    }
+  }
+  .pf-article thead {
+    background: #f6f7f9;
+  }
+  .dark .pf-article thead {
+    background: #0a1c34;
+  }
+  .pf-article th,
+  .pf-article td {
+    padding: 0.75em 1em !important;
+  }
+  .pf-article pre {
+    overflow-x: auto;
+  }
+</style>

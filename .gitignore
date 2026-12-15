@@ -36,3 +36,6 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+
+# CMS uploads (served from the pf-cms-uploads volume in production)
+cms/server/uploads/
