@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { config } from './config.js';
-import { AdminUser } from './models/AdminUser.js';
+import { AdminUser, PERMISSIONS } from './models/AdminUser.js';
 import { Setting } from './models/Setting.js';
 import { encryptSecret } from './lib/crypto.js';
 
@@ -19,7 +19,7 @@ export async function seed() {
         name: adminName,
         passwordHash: await bcrypt.hash(adminPassword, 12),
         role: 'owner',
-        permissions: ['blogs', 'forms', 'settings', 'admins'],
+        permissions: [...PERMISSIONS],
         status: 'active',
       });
       console.log(`[cms] seeded owner account ${adminEmail}`);

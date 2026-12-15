@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type HydratedDocument } from 'mongoose';
 
-export const PERMISSIONS = ['blogs', 'forms', 'settings', 'admins'] as const;
+export const PERMISSIONS = ['blogs', 'pages', 'forms', 'settings', 'admins'] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
 const schema = new Schema(

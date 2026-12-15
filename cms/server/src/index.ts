@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import express, { type RequestHandler } from 'express';
+import express from 'express';
 import helmet from 'helmet';
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
@@ -17,7 +17,32 @@ import { formsRouter } from './routes/forms.js';
 import { settingsRouter } from './routes/settings.js';
 import { dashboardRouter } from './routes/dashboard.js';
 import { publicRouter } from './routes/public.js';
+import { pagesRouter } from './routes/pages.js';
+import { taxonomiesRouter } from './routes/taxonomies.js';
+import { authorsRouter } from './routes/authors.js';
+import { connectionsRouter, MCP_PATH, mcpUrl } from './routes/connections.js';
+import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
+import { requireBearerAuth } from '@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { MCP_SCOPE, oauthProvider } from './lib/oauth.js';
+import { buildMcpServer } from './lib/mcp.js';
+import { migrateAuthors } from './lib/authors.js';
+import { Page } from './models/Page.js';
+import { AdminUser, effectivePermissions } from './models/AdminUser.js';
+import { readSession, SESSION_COOKIE } from './lib/session.js';
+import { PAGE_PATH, RESERVED_ROOTS, type SiteKey } from './lib/pageSchema.js';
+import { FRAGMENT_HEADER, FRAGMENT_ROUTE, isFragmentToken, renderPage } from './lib/renderPage.js';
+import { SHELL_HEADER } from './lib/siteShell.js';
+import { getRendered, isPublished, setRendered, startPageIndex } from './lib/pageIndex.js';
 import { errorHandler, notFoundApi } from './middleware/error.js';
+import { ah } from './lib/http.js';
+
+type AstroHandler = (
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction,
+  locals?: Record<string, unknown>,
+) => Promise<void>;
 
 const app = express();
 app.disable('x-powered-by');
@@ -34,6 +59,42 @@ app.use(
   }),
 );
 app.use(compression());
+
+// ---------------------------------------------------------------------------
+// MCP (AI connections): OAuth 2.1 endpoints at the site root, as MCP clients
+// expect (/.well-known/*, /authorize, /token, /register, /revoke), and the MCP
+// endpoint itself. The consent screen is the admin SPA at /admin/connect/<id>.
+// ---------------------------------------------------------------------------
+app.use(
+  mcpAuthRouter({
+    provider: oauthProvider,
+    issuerUrl: new URL(config.publicUrl),
+    resourceServerUrl: new URL(mcpUrl()),
+    scopesSupported: [MCP_SCOPE],
+    resourceName: 'PrintFast CMS',
+    serviceDocumentationUrl: new URL(`${config.publicUrl}/admin/settings?tab=ai`),
+  }),
+);
+const mcpAuth = requireBearerAuth({
+  verifier: oauthProvider,
+  requiredScopes: [MCP_SCOPE],
+  resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(new URL(mcpUrl())),
+});
+app.post(MCP_PATH, express.json({ limit: '4mb' }), mcpAuth, ah(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  // Stateless: a fresh server + transport per request, acting with the caller's token.
+  const server = buildMcpServer(req.auth!.token);
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  res.on('close', () => {
+    void transport.close();
+    void server.close();
+  });
+  await server.connect(transport);
+  await transport.handleRequest(req, res, req.body);
+}));
+app.all(MCP_PATH, (_req, res) => {
+  res.set('Allow', 'POST').status(405).json({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed' }, id: null });
+});
 
 // ---------------------------------------------------------------------------
 // API
@@ -59,6 +120,10 @@ api.use('/forms', formsRouter);
 api.use('/settings', settingsRouter);
 api.use('/dashboard', dashboardRouter);
 api.use('/public', publicRouter);
+api.use('/pages', pagesRouter);
+api.use('/taxonomies', taxonomiesRouter);
+api.use('/authors', authorsRouter);
+api.use('/connections', connectionsRouter);
 api.use(notFoundApi);
 api.use(errorHandler);
 
@@ -83,6 +148,16 @@ app.use('/media', (_req, res) => res.status(404).type('text/plain').send('Not fo
 // ---------------------------------------------------------------------------
 const adminIndex = path.join(config.adminDist, 'index.html');
 // Exact match only: Express's non-strict routing would also send /admin/ here and loop.
+// Draft / live preview of a builder page, inside the real site's header and footer.
+app.get('/admin/preview/:id', cookieParser(), ah(async (req, res) => {
+  if (!(await previewer(req))) return res.redirect(302, `/admin/login?next=${encodeURIComponent(req.originalUrl)}`);
+  const page = await Page.findById(String(req.params.id)).catch(() => null);
+  if (!page) return res.status(404).type('text/plain').send('This page no longer exists.');
+  const html = await renderPage(page, { preview: true, cmsOrigin: `${req.protocol}://${req.get('host')}` });
+  if (!html) return res.status(502).type('text/plain').send('Could not load the website around this page. Try again in a minute.');
+  sendPage(res, html, true);
+}));
+
 app.use((req, res, next) => (req.path === '/admin' ? res.redirect(301, '/admin/') : next()));
 app.use('/admin', express.static(config.adminDist, { index: false, maxAge: '1y', immutable: true }));
 app.get('/admin/*', (_req, res) => {
@@ -102,7 +177,7 @@ async function mountBlog() {
     app.use('/blog', (_req, res) => res.status(503).type('text/plain').send('Blog is not built.'));
     return;
   }
-  const { handler } = (await import(pathToFileURL(entry).href)) as { handler: RequestHandler };
+  const { handler } = (await import(pathToFileURL(entry).href)) as { handler: AstroHandler };
   app.use(
     '/blog',
     express.static(path.join(config.blogDist, 'client'), {
@@ -113,14 +188,71 @@ async function mountBlog() {
       },
     }),
   );
+  mountPages(handler);
   // Not mounted at '/blog': Express would strip the prefix, and Astro routes on the full path.
   app.use((req, res, next) => (req.path === '/blog' || req.path.startsWith('/blog/') ? handler(req, res, next) : next()));
+}
+
+// ---------------------------------------------------------------------------
+// Builder pages on print-fast.com and shop.print-fast.com
+//
+// Host Nginx sends page URLs to the CMS first and falls back to the static site
+// on 404 (see scripts/render-nginx.mjs, "pagesFor"). So: answer a published CMS
+// page, or a fast 404 for everything else. Drafts are previewed in the admin
+// at /admin/preview/<id>.
+// ---------------------------------------------------------------------------
+const siteForHost = (req: express.Request): SiteKey =>
+  req.hostname === new URL(config.siteOrigins.shop).hostname ? 'shop' : 'main';
+
+async function previewer(req: express.Request) {
+  const session = readSession(req.cookies?.[SESSION_COOKIE]);
+  if (!session) return null;
+  const user = await AdminUser.findById(session.sub).catch(() => null);
+  return user && user.status === 'active' && user.tokenVersion === session.v && effectivePermissions(user).includes('pages') ? user : null;
+}
+
+const sendPage = (res: express.Response, html: string, preview: boolean) => {
+  res.set('Cache-Control', preview ? 'no-store' : 'public, max-age=60');
+  if (preview) res.set('X-Robots-Tag', 'noindex, nofollow');
+  res.type('html').send(html);
+};
+
+function mountPages(handler: AstroHandler) {
+  // Section renderer used by lib/renderPage.ts over loopback only.
+  app.use(FRAGMENT_ROUTE, (req, res, next) => {
+    const token = req.get(FRAGMENT_HEADER);
+    if (!isFragmentToken(token) || req.query.t !== token) return res.status(404).type('text/plain').send('Not found');
+    req.url = FRAGMENT_ROUTE + req.url.slice(1);
+    void handler(req, res, next);
+  });
+
+  app.use(ah(async (req, res, next) => {
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || req.get(SHELL_HEADER)) return next();
+    const slug = req.path.replace(/^\/+|\/+$/g, '').toLowerCase();
+    if (slug && (!PAGE_PATH.test(slug) || RESERVED_ROOTS.includes(slug.split('/')[0]))) return next();
+    const site = siteForHost(req);
+    if (!isPublished(site, slug)) return next();
+    if (!req.path.endsWith('/')) return res.redirect(301, `/${slug}/${req.originalUrl.slice(req.path.length)}`);
+
+    const key = `${site}:${slug}`;
+    let html = getRendered(key);
+    if (!html) {
+      const page = await Page.findOne({ site, slug, status: 'published' });
+      if (!page) return next();
+      html = await renderPage(page, { preview: false });
+      if (!html) return next(); // shell unavailable: let Nginx serve the static page
+      setRendered(key, html);
+    }
+    sendPage(res, html, false);
+  }));
 }
 
 async function main() {
   await connectDatabase();
   await seed();
+  await migrateAuthors().catch((err) => console.warn('[cms] author migration failed:', err?.message ?? err));
   await mountBlog();
+  startPageIndex();
   app.use((_req, res) => res.status(404).type('text/plain').send('Not found'));
   app.listen(config.port, () => console.log(`[cms] listening on :${config.port}`));
 }

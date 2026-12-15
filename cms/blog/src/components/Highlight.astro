@@ -1,0 +1,13 @@
+---
+// Text with the search terms wrapped in <mark>. Plain text in, escaped by Astro.
+import { highlightParts } from '../lib/blog';
+
+export interface Props {
+  text: string;
+  query?: string;
+}
+const { text, query } = Astro.props;
+const parts = highlightParts(text, query);
+---
+
+{parts.map((p) => (p.hit ? <mark class="rounded-sm bg-accent-200 px-0.5 text-ink-900 dark:bg-accent-400/30 dark:text-white">{p.text}</mark> : p.text))}

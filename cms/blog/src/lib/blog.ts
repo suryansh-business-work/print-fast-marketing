@@ -1,6 +1,7 @@
 // Small view helpers shared by every blog page: paths, dates, caching, paging.
 import type { AstroGlobal } from 'astro';
 import { SITE } from '@data/site';
+import type { AuthorSocial, Post } from './cms';
 
 export const PAGE_SIZE = 12;
 export const BLOG_BASE = '/blog';
@@ -34,6 +35,13 @@ export const blogHome = () => `${BLOG_BASE}/`;
 export const postPath = (slug: string) => `${BLOG_BASE}/${encodeURIComponent(slug)}/`;
 export const categoryPath = (nameOrSlug: string) => `${BLOG_BASE}/category/${encodeURIComponent(slugify(nameOrSlug))}/`;
 export const tagPath = (tag: string) => `${BLOG_BASE}/tag/${encodeURIComponent(slugify(tag))}/`;
+export const authorPath = (slug: string) => `${BLOG_BASE}/author/${encodeURIComponent(slugify(slug))}/`;
+export const authorsPath = () => `${BLOG_BASE}/authors/`;
+export const searchPath = (q?: string) => (q ? `${BLOG_BASE}/search/?q=${encodeURIComponent(q)}` : `${BLOG_BASE}/search/`);
+export const pad2 = (n: number) => String(n).padStart(2, '0');
+/** /blog/archive/, /blog/archive/2026/, /blog/archive/2026/03/ */
+export const archivePath = (year?: number, month?: number) =>
+  year ? `${BLOG_BASE}/archive/${year}/${month ? `${pad2(month)}/` : ''}` : `${BLOG_BASE}/archive/`;
 export const absolute = (path: string) => new URL(path, `${ORIGIN}/`).toString();
 
 /** Absolute URL for an image that may be a site-relative path (/media/..., /images/...). */
@@ -94,6 +102,98 @@ export const escapeXml = (value: string) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&apos;');
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** 3 -> "March" */
+export const monthName = (month: number) => MONTHS[month - 1] ?? '';
+
+/** plural(3, "article") -> "3 articles" */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
+// ---------------------------------------------------------------------------
+// Authors
+// ---------------------------------------------------------------------------
+
+/** What the views need to show a byline; `slug` is null for legacy/fallback names. */
+export interface DisplayAuthor {
+  name: string;
+  slug: string | null;
+  role: string;
+  bio: string;
+  avatar: string;
+  website: string;
+  social: AuthorSocial;
+}
+
+const NO_SOCIAL: AuthorSocial = { linkedin: '', twitter: '', facebook: '', instagram: '' };
+
+/** A post's authors in order, falling back to `authorName` and then "PrintFast Team". */
+export const postAuthors = (post: Pick<Post, 'authors' | 'authorName'>): DisplayAuthor[] => {
+  const list = (post.authors ?? []).filter((a) => a && a.name);
+  if (list.length) {
+    return list.map((a) => ({
+      name: a.name,
+      slug: a.slug || null,
+      role: a.role ?? '',
+      bio: a.bio ?? '',
+      avatar: a.avatar ?? '',
+      website: a.website ?? '',
+      social: { ...NO_SOCIAL, ...(a.social ?? {}) },
+    }));
+  }
+  return [{ name: post.authorName?.trim() || 'PrintFast Team', slug: null, role: '', bio: '', avatar: '', website: '', social: NO_SOCIAL }];
+};
+
+/** "Ann" · "Ann and Bo" · "Ann, Bo and Cy" */
+export const joinNames = (names: string[]): string =>
+  names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+
+/** "Jane Doe" -> "JD" */
+export const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase() || 'PF';
+
+/** Turn a stored handle or URL into a profile link (CMS editors type either). */
+export const socialLinks = (social: AuthorSocial, website = '') => {
+  const url = (value: string, base: string) => {
+    const v = value.trim();
+    if (!v) return '';
+    if (/^https?:\/\//i.test(v)) return v;
+    if (/^[\w.-]+\.[a-z]{2,}\//i.test(v)) return `https://${v}`;
+    return `${base}${v.replace(/^@/, '')}`;
+  };
+  return [
+    { key: 'website', label: 'Website', icon: 'fa-solid fa-globe', href: website ? url(website, 'https://') : '' },
+    { key: 'linkedin', label: 'LinkedIn', icon: 'fa-brands fa-linkedin-in', href: url(social.linkedin, 'https://www.linkedin.com/in/') },
+    { key: 'twitter', label: 'X (Twitter)', icon: 'fa-brands fa-x-twitter', href: url(social.twitter, 'https://x.com/') },
+    { key: 'facebook', label: 'Facebook', icon: 'fa-brands fa-facebook-f', href: url(social.facebook, 'https://www.facebook.com/') },
+    { key: 'instagram', label: 'Instagram', icon: 'fa-brands fa-instagram', href: url(social.instagram, 'https://www.instagram.com/') },
+  ].filter((l) => l.href);
+};
+
+// ---------------------------------------------------------------------------
+// Search highlighting
+// ---------------------------------------------------------------------------
+
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Split text into plain and matching parts; render the hits in <mark>. No HTML involved. */
+export const highlightParts = (text: string, query: string | undefined): { text: string; hit: boolean }[] => {
+  const terms = [...new Set((query ?? '').trim().split(/\s+/).filter((t) => t.length >= 2))].sort((a, b) => b.length - a.length);
+  if (!text || !terms.length) return [{ text, hit: false }];
+  const rx = new RegExp(`(${terms.map(escapeRegex).join('|')})`, 'gi');
+  const lower = new Set(terms.map((t) => t.toLowerCase()));
+  return text
+    .split(rx)
+    .filter(Boolean)
+    .map((part) => ({ text: part, hit: lower.has(part.toLowerCase()) }));
+};
 
 /** decodeURIComponent that never throws (route params may already be decoded). */
 export const safeDecode = (value: string): string => {

@@ -1,0 +1,21 @@
+---
+// Section intro: optional eyebrow, h2 and intro paragraph, in the site's type scale.
+interface Props {
+  id?: string;
+  eyebrow?: string;
+  heading?: string;
+  intro?: string;
+  dark?: boolean;
+  center?: boolean;
+}
+const { id, eyebrow, heading, intro, dark = false, center = true } = Astro.props;
+const show = eyebrow || heading || intro;
+---
+
+{show && (
+  <div class:list={['max-w-3xl', center && 'mx-auto text-center', 'mb-10 sm:mb-12']}>
+    {eyebrow && <p class:list={['eyebrow', dark && '!bg-white/10 !text-white ring-1 ring-white/20']}>{eyebrow}</p>}
+    {heading && <h2 id={id} class:list={['heading-lg', eyebrow && 'mt-4', dark ? 'text-white' : 'text-ink-900 dark:text-white']}>{heading}</h2>}
+    {intro && <p class:list={['lead mt-4', dark && '!text-ink-200']}>{intro}</p>}
+  </div>
+)}

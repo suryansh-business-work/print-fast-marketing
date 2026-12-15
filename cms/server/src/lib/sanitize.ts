@@ -55,3 +55,33 @@ export const sanitizePostHtml = (html: string): string =>
 
 export const plainText = (s: string, max = 5000) =>
   sanitizeHtml(String(s ?? ''), { allowedTags: [], allowedAttributes: {} }).slice(0, max);
+
+/**
+ * Markup imported from the hand-built pages (Tailwind classes, inline SVG icons,
+ * data-* hooks) edited in the page builder. Keeps every tag and presentational
+ * attribute; drops scripts, styles, forms, event handlers and javascript: URLs.
+ */
+const PAGE_BLOCKED = new Set(['script', 'style', 'noscript', 'object', 'embed', 'form', 'input', 'textarea', 'select', 'button-form', 'base', 'meta', 'link', 'frame', 'frameset', 'astro-island', 'template']);
+export const sanitizePageHtml = (html: string): string =>
+  sanitizeHtml(html ?? '', {
+    allowedTags: false,
+    allowVulnerableTags: false,
+    exclusiveFilter: (frame) => PAGE_BLOCKED.has(frame.tag),
+    nonTextTags: ['script', 'style', 'textarea', 'option', 'noscript'],
+    allowedAttributes: {
+      '*': [
+        'class', 'id', 'style', 'title', 'role', 'lang', 'dir', 'hidden', 'tabindex', 'aria-*', 'data-*',
+        'href', 'target', 'rel', 'src', 'srcset', 'sizes', 'alt', 'width', 'height', 'loading', 'decoding', 'fetchpriority',
+        'media', 'type', 'datetime', 'colspan', 'rowspan', 'open', 'name', 'allow', 'allowfullscreen', 'frameborder',
+        // inline SVG icons
+        'viewbox', 'viewBox', 'xmlns', 'fill', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin', 'd', 'cx', 'cy', 'r', 'rx', 'ry',
+        'x', 'y', 'x1', 'x2', 'y1', 'y2', 'points', 'transform', 'opacity', 'fill-rule', 'clip-rule', 'preserveAspectRatio', 'focusable',
+        'gradientUnits', 'offset', 'stop-color', 'stop-opacity', 'xlink:href',
+      ],
+    },
+    allowedSchemes: ['http', 'https', 'mailto', 'tel'],
+    allowedSchemesByTag: { img: ['http', 'https', 'data'], source: ['http', 'https'] },
+    allowedIframeHostnames: ['www.youtube.com', 'www.youtube-nocookie.com', 'youtube.com', 'player.vimeo.com', 'www.google.com', 'maps.google.com'],
+    allowProtocolRelative: false,
+    parser: { lowerCaseAttributeNames: false },
+  });

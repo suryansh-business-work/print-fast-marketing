@@ -5,6 +5,30 @@
 // one built bundle works in every environment (dev, docker, VPS).
 // ============================================================================
 
+export interface AuthorSocial {
+  linkedin: string;
+  twitter: string;
+  facebook: string;
+  instagram: string;
+}
+
+/** Public author card, as embedded in every post and returned by /authors. */
+export interface Author {
+  id: string;
+  name: string;
+  slug: string;
+  role: string;
+  bio: string;
+  avatar: string;
+  website: string;
+  social: AuthorSocial;
+}
+
+/** An author plus their number of live posts (/authors, /authors/:slug). */
+export interface AuthorWithCount extends Author {
+  count: number;
+}
+
 export interface Post {
   id: string;
   title: string;
@@ -16,7 +40,10 @@ export interface Post {
   coverImageAlt: string;
   categories: string[];
   tags: string[];
+  /** Legacy display name(s), kept in step with `authors`. */
   authorName: string;
+  /** Ordered authors. Missing or empty on very old data. */
+  authors?: Author[];
   status: 'draft' | 'published';
   publishedAt: string | null;
   featured: boolean;
@@ -38,6 +65,20 @@ export interface Category {
   name: string;
   slug: string;
   count: number;
+  description?: string;
+}
+
+export interface Tag {
+  name: string;
+  slug: string;
+  count: number;
+}
+
+/** Published-post count for one month (UTC). The API returns these newest first. */
+export interface ArchiveMonth {
+  year: number;
+  month: number;
+  count: number;
 }
 
 export interface SitemapEntry {
@@ -48,6 +89,10 @@ export interface SitemapEntry {
 export interface PostDetail {
   post: Post;
   related: Post[];
+  /** The next older post. */
+  previous?: Post | null;
+  /** The next newer post. */
+  next?: Post | null;
 }
 
 export interface ListPostsQuery {
@@ -56,6 +101,14 @@ export interface ListPostsQuery {
   category?: string;
   tag?: string;
   search?: string;
+  /** Author slug. */
+  author?: string;
+  year?: number;
+  /** 1-12; only used together with `year`. */
+  month?: number;
+  featured?: boolean;
+  /** Post slug to leave out. */
+  exclude?: string;
 }
 
 /** Thrown for a 404 from the API: the page should render its not-found state. */
@@ -125,6 +178,11 @@ export const listPosts = (query: ListPostsQuery = {}) =>
     category: query.category,
     tag: query.tag,
     search: query.search,
+    author: query.author,
+    year: query.year,
+    month: query.year ? query.month : undefined,
+    featured: query.featured ? 1 : undefined,
+    exclude: query.exclude,
   });
 
 export const getPost = (slug: string) =>
@@ -133,7 +191,28 @@ export const getPost = (slug: string) =>
 export const getCategories = async (): Promise<Category[]> =>
   (await request<{ items: Category[] }>('/categories')).items ?? [];
 
+export const getTags = async (): Promise<Tag[]> =>
+  (await request<{ items: Tag[] }>('/tags')).items ?? [];
+
+/** Authors with at least one live post, A to Z. */
+export const getAuthors = async (): Promise<AuthorWithCount[]> =>
+  (await request<{ items: AuthorWithCount[] }>('/authors')).items ?? [];
+
+/** One author. Throws CmsNotFoundError for an unknown slug. */
+export const getAuthor = async (slug: string): Promise<AuthorWithCount> =>
+  (await request<{ author: AuthorWithCount }>(`/authors/${encodeURIComponent(slug)}`)).author;
+
+/** Months with published posts, newest first. */
+export const getArchive = async (): Promise<ArchiveMonth[]> =>
+  (await request<{ items: ArchiveMonth[] }>('/archive')).items ?? [];
+
 export const getSitemap = async (): Promise<SitemapEntry[]> =>
   (await request<{ items: SitemapEntry[] }>('/sitemap')).items ?? [];
+
+/** Posts plus published builder pages (which live at the site root, not under /blog). */
+export const getFullSitemap = async (): Promise<{ posts: SitemapEntry[]; pages: { path: string; updatedAt: string }[] }> => {
+  const res = await request<{ items: SitemapEntry[]; pages?: { path: string; updatedAt: string }[] }>('/sitemap');
+  return { posts: res.items ?? [], pages: res.pages ?? [] };
+};
 
 export const isNotFound = (err: unknown): err is CmsNotFoundError => err instanceof CmsNotFoundError;

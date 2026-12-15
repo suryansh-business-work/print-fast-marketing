@@ -1,0 +1,43 @@
+---
+// Outline of the article's h2/h3 headings. `variant="rail"` is the sticky
+// desktop list; `variant="details"` is the collapsible mobile version.
+import type { TocItem } from '../lib/toc';
+
+export interface Props {
+  items: TocItem[];
+  variant: 'rail' | 'details';
+}
+const { items, variant } = Astro.props;
+const link = (level: number) =>
+  [
+    'block border-l-2 border-transparent py-1.5 text-sm leading-snug text-ink-600 transition-colors hover:border-ink-300 hover:text-ink-900',
+    'aria-[current=true]:border-brand-600 aria-[current=true]:font-semibold aria-[current=true]:text-brand-700',
+    'dark:text-ink-300 dark:hover:text-white dark:aria-[current=true]:text-brand-300',
+    level === 3 ? 'pl-6' : 'pl-3',
+  ].join(' ');
+---
+
+{variant === 'rail' ? (
+  <nav aria-labelledby="toc-title" data-toc>
+    <p id="toc-title" class="text-xs font-extrabold uppercase tracking-[0.16em] text-ink-500">On this page</p>
+    <ol class="mt-3 border-l border-ink-100 dark:border-ink-800">
+      {items.map((it) => (
+        <li class="-ml-px"><a href={`#${it.id}`} class={link(it.level)} data-toc-link={it.id}>{it.text}</a></li>
+      ))}
+    </ol>
+  </nav>
+) : (
+  <details class="group rounded-2xl bg-ink-50 ring-1 ring-ink-100 dark:bg-ink-900 dark:ring-ink-800">
+    <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 font-display text-base font-bold text-ink-900 [&::-webkit-details-marker]:hidden">
+      <span class="inline-flex items-center gap-2"><i class="fa-solid fa-list-ul text-sm text-brand-600" aria-hidden="true"></i> On this page</span>
+      <i class="fa-solid fa-chevron-down text-xs text-ink-500 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true"></i>
+    </summary>
+    <nav aria-label="Table of contents" class="px-5 pb-4">
+      <ol class="border-l border-ink-200 dark:border-ink-700">
+        {items.map((it) => (
+          <li class="-ml-px"><a href={`#${it.id}`} class={link(it.level)}>{it.text}</a></li>
+        ))}
+      </ol>
+    </nav>
+  </details>
+)}

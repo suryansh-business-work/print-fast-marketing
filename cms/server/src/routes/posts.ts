@@ -5,9 +5,11 @@ import archiver from 'archiver';
 import AdmZip from 'adm-zip';
 import { Post, serializePost, type PostDoc } from '../models/Post.js';
 import { Media, mediaUrl } from '../models/Media.js';
+import { Taxonomy } from '../models/Taxonomy.js';
 import { ah, escapeRegex, HttpError, pageParams, str, validate } from '../lib/http.js';
 import { postSchema, resolveSlug, type PostInput } from '../lib/postSchema.js';
 import { sanitizePostHtml } from '../lib/sanitize.js';
+import { resolveAuthors } from '../lib/authors.js';
 import { slugify } from '../lib/text.js';
 import { sniffImage, uniqueFilename, zipUpload, IMAGE_EXT } from '../lib/uploads.js';
 import { config } from '../config.js';
@@ -16,7 +18,12 @@ import { requireAuth, requirePermission } from '../middleware/auth.js';
 export const postsRouter = Router();
 postsRouter.use(requireAuth, requirePermission('blogs'));
 
-const toDoc = (input: PostInput) => ({
+const withAuthors = async (input: PostInput) => {
+  const { ids, names } = await resolveAuthors(input.authors, input.authorName);
+  return { ...input, authors: ids, authorName: names };
+};
+
+const toDoc = (input: Omit<PostInput, 'authors'> & { authors: unknown[] }) => ({
   ...input,
   slug: resolveSlug(input),
   content: sanitizePostHtml(input.content),
@@ -54,13 +61,22 @@ postsRouter.get('/', ah(async (req, res) => {
 }));
 
 postsRouter.get('/meta', ah(async (_req, res) => {
-  const [categories, tags, authors] = await Promise.all([
+  const [categories, tags, authors, managed] = await Promise.all([
     Post.distinct('categories'),
     Post.distinct('tags'),
     Post.distinct('authorName'),
+    Taxonomy.find().select('kind name').lean(),
   ]);
+  // Managed terms (Categories & tags screen) plus anything already on a post, deduped by slug.
+  const merge = (kind: 'category' | 'tag', used: unknown[]) => [
+    ...new Map(
+      [...managed.filter((t) => t.kind === kind).map((t) => t.name), ...(used as string[])]
+        .filter(Boolean)
+        .map((n) => [slugify(n), n] as const),
+    ).values(),
+  ];
   const sort = (a: unknown[]) => (a as string[]).filter(Boolean).sort((x, y) => x.localeCompare(y));
-  res.json({ categories: sort(categories), tags: sort(tags), authors: sort(authors) });
+  res.json({ categories: sort(merge('category', categories)), tags: sort(merge('tag', tags)), authors: sort(authors) });
 }));
 
 // ---------------------------------------------------------------------------
@@ -189,7 +205,7 @@ postsRouter.post('/import', zipUpload.single('file'), ah(async (req, res) => {
         continue;
       }
       const doc = toDoc({
-        ...input,
+        ...(await withAuthors(input)),
         content: rewrite(input.content),
         coverImage: input.coverImage ? rewrite(input.coverImage) : null,
       });
@@ -219,7 +235,7 @@ postsRouter.get('/:id', ah(async (req, res) => {
 
 postsRouter.post('/', ah(async (req, res) => {
   const input = await validate(postSchema, req.body);
-  const doc = toDoc(input);
+  const doc = toDoc(await withAuthors(input));
   await assertSlugFree(doc.slug);
   const post = await Post.create({ ...doc, createdBy: req.admin!._id, updatedBy: req.admin!._id });
   res.status(201).json({ post: serializePost(post) });
@@ -228,7 +244,7 @@ postsRouter.post('/', ah(async (req, res) => {
 postsRouter.put('/:id', ah(async (req, res) => {
   const post = await findPost(String(req.params.id));
   const input = await validate(postSchema, req.body);
-  const doc = toDoc(input);
+  const doc = toDoc(await withAuthors(input));
   await assertSlugFree(doc.slug, String(post._id));
   post.set({ ...doc, updatedBy: req.admin!._id });
   await post.save();
@@ -243,6 +259,7 @@ postsRouter.post('/:id/duplicate', ah(async (req, res) => {
   void _id;
   const post = await Post.create({
     ...rest,
+    authors: ((src.authors ?? []) as Array<{ _id?: unknown }>).map((a) => a._id ?? a),
     title: `${src.title} (copy)`.slice(0, 160),
     slug,
     status: 'draft',

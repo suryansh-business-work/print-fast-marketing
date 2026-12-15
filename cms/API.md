@@ -162,16 +162,81 @@ The owner cannot be edited, disabled or deleted by others; nobody can delete the
 | POST | `/import` | multipart `file` (.zip), field `mode` = `merge` \| `skip` | `{ created, updated, skipped, media }` |
 
 Slug conflicts on create/update → `409 { error, details: { slug } }`.
+`PostInput.authors`: up to 5 author ids, names, or `{ id | slug | name }`; unknown names are created.
+`Post.authors` comes back as author cards `{ id, name, slug, role, avatar, bio, website, social }`.
+Other fields: `featured: boolean`, `categories`/`tags` (names, managed under `/taxonomies`).
 Import: posts matched by slug. `merge` overwrites existing ones, `skip` leaves them.
 Images in the zip are restored into `/media` and every URL in the posts is rewritten.
 
-## Media — `/api/cms/media` (permission `blogs` or `settings`)
+## Media — `/api/cms/media` (permission `blogs`, `pages` or `settings`)
+
+| Method | Path | Body / query | Returns |
+| --- | --- | --- | --- |
+| GET | `/` | `?folder&search&kind&sort&page&limit` (`search` looks in every folder) | `{ folder, breadcrumbs, folders, items, total, page, limit }` |
+| GET | `/folders` | — | every folder (for move/copy pickers) |
+| GET | `/storage` | — | `{ disk, library, byKind, folders }` |
+| POST | `/` | multipart files (≤ 20), `?folder`, `?accept=image` | `{ file, files, failed }` (`201`) |
+| POST | `/folders` | `{ name, parentId }` | folder (`201`) |
+| PATCH | `/folders/:id` | `{ name?, parentId? }` | folder (no moving into itself) |
+| PATCH | `/:id` | `{ name?, folderId? }` | rename / move a file |
+| POST | `/bulk` | `{ action: 'move' \| 'copy' \| 'delete', ids, folderIds, target?, force? }` | result, or `409 { usedBy, fileCount }` when files are in use |
+| DELETE | `/:id` | `?force=1` | `204`, or `409 { usedBy }` |
+
+Kinds and limits: images (jpg, png, webp, gif, avif) 10 MB, audio 100 MB, video 500 MB, PDF 50 MB. Types are sniffed from the bytes.
+
+## Website pages — `/api/cms/pages` (permission `pages`)
+
+| Method | Path | Body / query | Returns |
+| --- | --- | --- | --- |
+| GET | `/` | `?site&search&status&page&limit` | paginated `Page` (sections omitted) |
+| GET | `/site-pages` | `?site` | every page in the live sitemap, with `pageId`/`pageStatus` of its CMS copy |
+| POST | `/import` | `{ site, path }` | `{ page }` (`201`), `{ page, existing: true }`, `404` not on the site, `502` fetch failed |
+| GET | `/:id` | — | `{ page }` |
+| POST | `/` | `PageInput` | `{ page }` (`201`); `409` when a built-in page uses the address |
+| PUT | `/:id` | `PageInput` | `{ page }` (imported pages keep their site and slug) |
+| POST | `/:id/duplicate` | — | draft copy (locked sections dropped) |
+| DELETE | `/:id` | — | `{ ok }` (an imported page's original comes back) |
+
+`PageInput = { title, slug ('' = home), site: 'main' | 'shop', status, seoTitle, seoDescription, ogImage, noindex, sections[] }`.
+Section types and fields: `server/src/lib/pageSchema.ts` (also returned by the MCP tool `section_reference`).
+`html` sections come from imports; `locked` ones (forms, widgets, scripts) are always served from the live original and can't be changed.
+
+How pages are served: Nginx sends page URLs on print-fast.com and shop.print-fast.com to the CMS first.
+The CMS answers published pages and gives a fast `404` for everything else, so Nginx falls back to the static site.
+Pages render inside the live site's header and footer. Drafts can be previewed at `/admin/preview/:id`.
+
+## Categories & tags — `/api/cms/taxonomies/:kind` (`kind` = `category` | `tag`, permission `blogs`)
+
+`GET /` → `{ items: { id, name, slug, description, count }[] }` · `POST /` `{ name, slug?, description? }` · `PUT /:id` (renames on every post, returns `updatedPosts`) · `DELETE /:id` (removes from posts).
+
+## Authors — `/api/cms/authors` (permission `blogs`)
+
+`GET /` → `{ items: Author[] }` with post counts · `GET /:id` · `POST /` / `PUT /:id` `{ name, slug?, role, bio, avatar, email, website, social: { linkedin, twitter, facebook, instagram } }` · `DELETE /:id` → `{ ok, updatedPosts }`.
+`email` is never public.
+
+## AI connections — `/api/cms/connections` (any signed-in admin, browser session only)
 
 | Method | Path | Body | Returns |
 | --- | --- | --- | --- |
-| POST | `/` | multipart `file` (jpg, png, webp, gif, avif; ≤ 10 MB) | `{ file: MediaFile }` |
-| GET | `/` | `?page&limit&search` | paginated `MediaFile` |
-| DELETE | `/:id` | — | `204` |
+| GET | `/` | — | `{ mcpUrl, permissions, items: Grant[] }` (your connected apps and tokens) |
+| GET | `/requests/:id` | — | consent-screen details of a pending OAuth request |
+| POST | `/requests/:id/approve` | — | `{ redirect }` (send the browser there) |
+| POST | `/requests/:id/deny` | — | `{ redirect }` |
+| POST | `/tokens` | `{ name, days: 7 \| 30 \| 90 \| 365 \| null }` | `{ token, item }`; the token is shown once |
+| DELETE | `/:id` | — | revoke an app or token |
+
+Requests carrying a bearer token get `403`, so a token can't approve apps or mint more tokens.
+
+## MCP server — `POST /api/cms/mcp`
+
+Streamable HTTP, stateless, JSON responses. Auth: `Authorization: Bearer <token>`. The token is an OAuth access token (`pfa_…`, 1 h, refreshable) or a personal token (`pfp_…`).
+OAuth 2.1 + PKCE with dynamic client registration, served at the site root:
+`/.well-known/oauth-protected-resource/api/cms/mcp`, `/.well-known/oauth-authorization-server`, `/authorize`, `/token`, `/register`, `/revoke`.
+`/authorize` sends the admin to the consent screen at `/admin/connect/:id`.
+
+Tools act as the approving admin with exactly their permissions; each one calls this REST API over loopback:
+pages (list, list/import website pages, get, create, update, add/update/hide/move/remove section, publish, duplicate, delete), posts (list, get, meta, create, update, publish, delete), categories/tags, authors, media (list, upload from URL, storage), form submissions (read), `whoami`, `section_reference`.
+Revoking the connection in Settings → AI connections stops it at once.
 
 ## Form submissions — `/api/cms/submissions` (permission `forms`)
 
@@ -217,10 +282,14 @@ for the PrintFast origins, honeypot field `_hp` must be empty.
 
 | Method | Path | Query | Returns |
 | --- | --- | --- | --- |
-| GET | `/posts` | `?page&limit&category&tag&search` | paginated `Post` (content `''`) |
-| GET | `/posts/:slug` | — | `{ post: Post, related: Post[] }` or `404` |
-| GET | `/categories` | — | `{ items: { name: string, slug: string, count: number }[] }` |
-| GET | `/sitemap` | — | `{ items: { slug: string, updatedAt: string }[] }` |
+| GET | `/posts` | `?page&limit&category&tag&author&year&month&featured=1&exclude&search` | paginated `Post` (content `''`); search covers title, excerpt, tags, authors and content |
+| GET | `/posts/:slug` | — | `{ post: Post, related: Post[], previous, next }` or `404` |
+| GET | `/categories` | — | `{ items: { name, slug, description, count }[] }` |
+| GET | `/tags` | — | `{ items: { name, slug, count }[] }` |
+| GET | `/authors` | — | public author cards with post counts |
+| GET | `/authors/:slug` | — | `{ author }` or `404` |
+| GET | `/archive` | — | post counts by year and month |
+| GET | `/sitemap` | — | posts, plus published CMS pages of print-fast.com |
 
 Category slugs are the kebab-case of the name; `?category=` accepts either.
 

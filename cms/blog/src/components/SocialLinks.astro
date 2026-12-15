@@ -1,0 +1,33 @@
+---
+// Round icon links to an author's website and social profiles.
+import type { AuthorSocial } from '../lib/cms';
+import { socialLinks } from '../lib/blog';
+
+export interface Props {
+  name: string;
+  social: AuthorSocial;
+  website?: string;
+  size?: 'sm' | 'md';
+}
+const { name, social, website = '', size = 'md' } = Astro.props;
+const links = socialLinks(social, website);
+const btn = size === 'sm' ? 'h-8 w-8 text-xs' : 'h-10 w-10 text-sm';
+---
+
+{links.length > 0 && (
+  <ul class="flex flex-wrap items-center gap-2">
+    {links.map((l) => (
+      <li>
+        <a
+          href={l.href}
+          target="_blank"
+          rel="me noopener noreferrer"
+          class:list={['inline-grid place-items-center rounded-full bg-white text-ink-700 ring-1 ring-ink-200 transition-colors hover:bg-brand-600 hover:text-white hover:ring-brand-600 dark:bg-ink-800 dark:text-ink-100 dark:ring-ink-700', btn]}
+        >
+          <i class={l.icon} aria-hidden="true"></i>
+          <span class="sr-only">{name} on {l.label} (opens in a new tab)</span>
+        </a>
+      </li>
+    ))}
+  </ul>
+)}

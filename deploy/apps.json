@@ -116,6 +116,10 @@
         "paths": ["/admin/", "/blog/", "/api/cms/", "/media/"],
         "maxBodySize": "500M"
       },
+      "pages": {
+        "$comment": "Page URLs on these sites go to the CMS first (pages edited or added in the CMS). Nginx falls back to the site's own container on 404 or when the CMS is down.",
+        "apps": ["print-fast-main", "print-fast-shop"]
+      },
       "hostPort": 9004,
       "containerPort": 9004,
       "healthPath": "/api/cms/health",

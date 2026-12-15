@@ -77,3 +77,100 @@ export function dirUsage(dir: string): { count: number; bytes: number } {
   }
   return { count, bytes };
 }
+
+// ---------------------------------------------------------------------------
+// Media library: images, audio, video and PDF, each identified by magic bytes.
+// ---------------------------------------------------------------------------
+export type MediaKind = 'image' | 'audio' | 'video' | 'document';
+
+export const MEDIA_TYPES: Record<string, { ext: string; kind: MediaKind; maxBytes: number }> = {
+  'image/jpeg': { ext: 'jpg', kind: 'image', maxBytes: 10 * 1024 * 1024 },
+  'image/png': { ext: 'png', kind: 'image', maxBytes: 10 * 1024 * 1024 },
+  'image/webp': { ext: 'webp', kind: 'image', maxBytes: 10 * 1024 * 1024 },
+  'image/gif': { ext: 'gif', kind: 'image', maxBytes: 10 * 1024 * 1024 },
+  'image/avif': { ext: 'avif', kind: 'image', maxBytes: 10 * 1024 * 1024 },
+  'audio/mpeg': { ext: 'mp3', kind: 'audio', maxBytes: 100 * 1024 * 1024 },
+  'audio/wav': { ext: 'wav', kind: 'audio', maxBytes: 100 * 1024 * 1024 },
+  'audio/ogg': { ext: 'ogg', kind: 'audio', maxBytes: 100 * 1024 * 1024 },
+  'audio/flac': { ext: 'flac', kind: 'audio', maxBytes: 100 * 1024 * 1024 },
+  'audio/mp4': { ext: 'm4a', kind: 'audio', maxBytes: 100 * 1024 * 1024 },
+  'video/mp4': { ext: 'mp4', kind: 'video', maxBytes: 500 * 1024 * 1024 },
+  'video/webm': { ext: 'webm', kind: 'video', maxBytes: 500 * 1024 * 1024 },
+  'video/quicktime': { ext: 'mov', kind: 'video', maxBytes: 500 * 1024 * 1024 },
+  'application/pdf': { ext: 'pdf', kind: 'document', maxBytes: 50 * 1024 * 1024 },
+};
+
+export const kindOfMime = (mime: string): MediaKind => MEDIA_TYPES[mime]?.kind ?? (mime.startsWith('image/') ? 'image' : 'document');
+
+/** Identify an uploaded file from its first bytes; the browser's claim is ignored. */
+export function sniffMedia(buf: Buffer): string | null {
+  const image = sniffImage(buf);
+  if (image) return image;
+  if (buf.length < 12) return null;
+  const a = (from: number, to: number) => buf.toString('ascii', from, to);
+  if (a(0, 4) === '%PDF') return 'application/pdf';
+  if (a(0, 4) === 'RIFF' && a(8, 12) === 'WAVE') return 'audio/wav';
+  if (a(0, 4) === 'OggS') return 'audio/ogg';
+  if (a(0, 4) === 'fLaC') return 'audio/flac';
+  if (a(0, 3) === 'ID3' || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0 && (buf[1] & 0x06) !== 0)) return 'audio/mpeg';
+  if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'video/webm';
+  if (a(4, 8) === 'ftyp') {
+    const brand = a(8, 12);
+    if (/^M4[AB] /.test(brand)) return 'audio/mp4';
+    if (brand === 'qt  ') return 'video/quicktime';
+    if (/^(isom|iso[2-9]|mp4[12]|avc1|dash|MSNV|M4V |mmp4|f4v )/.test(brand)) return 'video/mp4';
+  }
+  return null;
+}
+
+export const mediaFilename = (originalName: string, mime: string) =>
+  `${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}-${safeBaseName(originalName)}.${MEDIA_TYPES[mime]?.ext ?? 'bin'}`;
+
+/**
+ * Move a verified upload (multer temp file) into the uploads dir.
+ * imageOnly: for image fields (cover images, the rich editor) that cannot show anything else.
+ */
+export function storeUpload(tempPath: string, originalName: string, opts: { imageOnly?: boolean } = {}) {
+  try {
+    const fd = fs.openSync(tempPath, 'r');
+    const head = Buffer.alloc(64);
+    fs.readSync(fd, head, 0, 64, 0);
+    fs.closeSync(fd);
+    const size = fs.statSync(tempPath).size;
+    const mime = sniffMedia(head);
+    const type = mime ? MEDIA_TYPES[mime] : undefined;
+    if (!mime || !type || (opts.imageOnly && type.kind !== 'image')) {
+      throw new HttpError(
+        415,
+        opts.imageOnly
+          ? 'Only JPG, PNG, WebP, GIF or AVIF images are allowed'
+          : 'Use an image (JPG, PNG, WebP, GIF, AVIF), audio (MP3, WAV, OGG, FLAC, M4A), video (MP4, WebM, MOV) or PDF',
+      );
+    }
+    if (size > type.maxBytes) {
+      throw new HttpError(413, `${type.kind[0].toUpperCase()}${type.kind.slice(1)} files can be up to ${Math.round(type.maxBytes / 1048576)} MB`);
+    }
+    const filename = mediaFilename(originalName, mime);
+    // copy + unlink: the temp dir and the uploads volume may be different filesystems.
+    fs.copyFileSync(tempPath, path.join(config.uploadsDir, filename));
+    return { filename, mime, size, kind: type.kind };
+  } finally {
+    fs.rmSync(tempPath, { force: true });
+  }
+}
+
+export const mediaUpload = multer({
+  dest: path.join(os.tmpdir(), 'pf-cms-uploads'),
+  limits: { fileSize: 500 * 1024 * 1024, files: 20 },
+});
+
+export async function diskStats(p: string) {
+  try {
+    const s = await fs.promises.statfs(p);
+    const total = s.blocks * s.bsize;
+    const free = s.bavail * s.bsize;
+    return { path: p, total, free, used: total - free };
+  } catch {
+    return { path: p, total: 0, free: 0, used: 0 };
+  }
+}

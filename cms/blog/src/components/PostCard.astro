@@ -1,105 +1,162 @@
 ---
+// One post teaser. The title link is stretched over the whole card (one tab
+// stop, the title is the link text); the category chip sits above it.
+//   default — grid card (16:9 cover on top)
+//   compact — small horizontal row (sidebar, hero secondaries, related)
+//   lead    — big featured card
 import type { Post } from '../lib/cms';
-import { categoryPath, formatDate, postPath } from '../lib/blog';
+import Byline from './Byline.astro';
+import Highlight from './Highlight.astro';
+import { categoryPath, formatDate, postAuthors, postPath } from '../lib/blog';
 
 export interface Props {
   post: Post;
-  /** Large horizontal layout for the featured post. */
-  featured?: boolean;
-  headingLevel?: 'h2' | 'h3';
+  variant?: 'default' | 'compact' | 'lead';
+  headingLevel?: 'h2' | 'h3' | 'h4';
+  /** Search query to highlight in the title and excerpt. */
+  highlight?: string;
+  /** Above-the-fold card: load its image eagerly. */
+  eager?: boolean;
+  /** Show the excerpt on compact cards. */
+  showExcerpt?: boolean;
 }
 
-const { post, featured = false, headingLevel = 'h3' } = Astro.props;
+const { post, variant = 'default', headingLevel = 'h3', highlight, eager = false, showExcerpt = false } = Astro.props;
 const href = postPath(post.slug);
-const date = formatDate(post.publishedAt ?? post.createdAt);
-const primaryCategory = post.categories[0];
+const published = post.publishedAt ?? post.createdAt;
+const date = formatDate(published);
+const category = post.categories[0];
+const authors = postAuthors(post);
 const Heading = headingLevel;
+
+const card =
+  'group relative isolate overflow-hidden bg-white ring-1 ring-ink-100 transition duration-300 dark:bg-ink-900 dark:ring-ink-800 ' +
+  'has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-brand-500';
+const stretched =
+  'after:absolute after:inset-0 after:z-0 focus-visible:ring-0 focus-visible:ring-offset-0 focus:outline-none';
+const chip =
+  'relative z-10 inline-flex items-center rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.12em] text-brand-700 ring-1 ring-brand-100 transition-colors hover:bg-brand-500 hover:text-white hover:ring-brand-500 dark:text-brand-300';
+const placeholder = 'grid h-full w-full place-items-center bg-gradient-to-br from-ink-900 via-ink-800 to-brand-800 text-white/70';
+const imgAlt = post.coverImageAlt || '';
 ---
 
-{featured ? (
-  <article class="group relative grid overflow-hidden rounded-3xl bg-white ring-1 ring-ink-100 shadow-soft transition-all duration-300 hover:shadow-glow hover:ring-brand-200 dark:bg-ink-900 dark:ring-ink-800 dark:hover:ring-brand-700 lg:grid-cols-12">
-    <a href={href} class="relative block overflow-hidden bg-ink-100 lg:col-span-7" tabindex="-1" aria-hidden="true">
+{variant === 'lead' && (
+  <article class:list={[card, 'grid h-full rounded-3xl shadow-soft hover:shadow-glow hover:ring-brand-200 dark:hover:ring-brand-700']}>
+    <div class="relative aspect-[16/9] overflow-hidden bg-ink-100">
       {post.coverImage ? (
         <img
           src={post.coverImage}
-          alt={post.coverImageAlt || post.title}
-          width="1200"
-          height="750"
+          alt={imgAlt}
+          width="1280"
+          height="720"
+          loading={eager ? 'eager' : 'lazy'}
+          fetchpriority={eager ? 'high' : undefined}
           decoding="async"
-          fetchpriority="high"
-          class="aspect-[16/10] h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+          class="h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
         />
       ) : (
-        <div class="grid aspect-[16/10] h-full w-full place-items-center bg-gradient-to-br from-ink-900 via-ink-800 to-brand-800 text-6xl text-white/80">
-          <i class="fa-solid fa-pen-nib" aria-hidden="true"></i>
-        </div>
+        <div class={placeholder}><i class="fa-solid fa-pen-nib text-6xl" aria-hidden="true"></i></div>
       )}
-      <span class="absolute left-4 top-4 inline-flex items-center gap-2 rounded-full bg-brand-500 px-3 py-1 text-xs font-bold uppercase tracking-[0.16em] text-white shadow-soft">
-        <i class="fa-solid fa-star text-[10px]" aria-hidden="true"></i> Featured
-      </span>
-    </a>
-    <div class="flex flex-col justify-center p-6 sm:p-10 lg:col-span-5">
-      <div class="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide">
-        {primaryCategory && (
-          <a href={categoryPath(primaryCategory)} class="relative z-10 text-brand-600 hover:text-brand-700">{primaryCategory}</a>
-        )}
-        {primaryCategory && date && <span class="text-ink-300" aria-hidden="true">•</span>}
-        {date && <time datetime={post.publishedAt ?? post.createdAt} class="text-ink-500">{date}</time>}
+      <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-ink-950/40 to-transparent"></div>
+      {post.featured && (
+        <span class="absolute left-4 top-4 z-10 inline-flex items-center gap-1.5 rounded-full bg-white/95 px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.16em] text-brand-700 shadow-soft dark:bg-ink-950/90 dark:text-brand-300">
+          <i class="fa-solid fa-star text-[10px] text-brand-500" aria-hidden="true"></i> Featured
+        </span>
+      )}
+    </div>
+    <div class="flex flex-col p-6 sm:p-8">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink-500">
+        {category && <a href={categoryPath(category)} class={chip}>{category}</a>}
+        {post.readingMinutes > 0 && <span>{post.readingMinutes} min read</span>}
       </div>
-      <Heading class="mt-4 text-2xl font-extrabold leading-tight sm:text-3xl">
-        <a href={href} class="hover:text-brand-600">{post.title}</a>
+      <Heading class="mt-4 font-display text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl lg:text-[2.1rem] lg:leading-[1.15]">
+        <a href={href} class:list={[stretched, 'text-ink-900 transition-colors group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-400']}>
+          <Highlight text={post.title} query={highlight} />
+        </a>
       </Heading>
-      {post.excerpt && <p class="mt-4 text-base leading-relaxed text-ink-600 line-clamp-4">{post.excerpt}</p>}
-      <div class="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink-500">
-        {post.authorName && (
-          <span class="inline-flex items-center gap-2"><i class="fa-solid fa-user-pen text-brand-500" aria-hidden="true"></i>{post.authorName}</span>
-        )}
-        {post.readingMinutes > 0 && (
-          <span class="inline-flex items-center gap-2"><i class="fa-solid fa-clock text-brand-500" aria-hidden="true"></i>{post.readingMinutes} min read</span>
-        )}
-      </div>
-      <div class="mt-8">
-        <a href={href} class="btn-primary">Read article <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i></a>
+      {post.excerpt && (
+        <p class="mt-4 text-base leading-relaxed text-ink-600 line-clamp-3 sm:text-lg"><Highlight text={post.excerpt} query={highlight} /></p>
+      )}
+      <div class="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-ink-100 pt-5 text-sm">
+        <Byline authors={authors} size={32} />
+        {date && <time datetime={published} class="text-ink-500">{date}</time>}
       </div>
     </div>
   </article>
-) : (
-  <article class="group flex flex-col overflow-hidden rounded-2xl bg-white ring-1 ring-ink-100 shadow-soft transition-all duration-300 hover:-translate-y-1 hover:shadow-glow hover:ring-brand-200 dark:bg-ink-900 dark:ring-ink-800 dark:hover:ring-brand-700">
-    <a href={href} class="block overflow-hidden bg-ink-100" tabindex="-1" aria-hidden="true">
+)}
+
+{variant === 'compact' && (
+  <article class:list={[card, 'flex items-start gap-4 rounded-2xl p-3 hover:ring-brand-200 dark:hover:ring-brand-700']}>
+    <div class="relative aspect-[16/9] w-28 shrink-0 overflow-hidden rounded-xl bg-ink-100 sm:w-36">
       {post.coverImage ? (
         <img
           src={post.coverImage}
-          alt={post.coverImageAlt || post.title}
-          width="800"
-          height="500"
-          loading="lazy"
+          alt={imgAlt}
+          width="288"
+          height="162"
+          loading={eager ? 'eager' : 'lazy'}
           decoding="async"
-          class="aspect-[16/10] w-full object-cover transition-transform duration-500 group-hover:scale-105"
+          class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
         />
       ) : (
-        <div class="grid aspect-[16/10] w-full place-items-center bg-gradient-to-br from-ink-900 via-ink-800 to-brand-800 text-4xl text-white/80">
-          <i class="fa-solid fa-pen-nib" aria-hidden="true"></i>
-        </div>
+        <div class={placeholder}><i class="fa-solid fa-pen-nib text-xl" aria-hidden="true"></i></div>
       )}
-    </a>
-    <div class="flex flex-1 flex-col p-6">
-      <div class="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide">
-        {primaryCategory && (
-          <a href={categoryPath(primaryCategory)} class="text-brand-600 hover:text-brand-700">{primaryCategory}</a>
-        )}
-        {primaryCategory && date && <span class="text-ink-300" aria-hidden="true">•</span>}
-        {date && <time datetime={post.publishedAt ?? post.createdAt} class="text-ink-500">{date}</time>}
-      </div>
-      <Heading class="mt-3 text-lg font-extrabold leading-snug">
-        <a href={href} class="hover:text-brand-600">{post.title}</a>
-      </Heading>
-      {post.excerpt && <p class="mt-2 flex-1 text-sm leading-relaxed text-ink-600 line-clamp-3">{post.excerpt}</p>}
-      <div class="mt-5 flex items-center justify-between gap-3 border-t border-ink-100 pt-4 text-sm">
-        <a href={href} class="inline-flex items-center gap-2 font-bold text-brand-600 hover:text-brand-700">
-          Read more <i class="fa-solid fa-arrow-right text-xs transition-transform group-hover:translate-x-1" aria-hidden="true"></i>
-          <span class="sr-only">: {post.title}</span>
+    </div>
+    <div class="min-w-0 flex-1 py-0.5">
+      {category && <p class="text-[11px] font-bold uppercase tracking-[0.14em] text-brand-700 dark:text-brand-300">{category}</p>}
+      <Heading class="mt-1 font-display text-[0.95rem] font-bold leading-snug sm:text-base">
+        <a href={href} class:list={[stretched, 'line-clamp-3 text-ink-900 transition-colors group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-400']}>
+          <Highlight text={post.title} query={highlight} />
         </a>
-        {post.readingMinutes > 0 && <span class="text-xs text-ink-500">{post.readingMinutes} min read</span>}
+      </Heading>
+      {showExcerpt && post.excerpt && <p class="mt-1.5 hidden text-sm leading-relaxed text-ink-600 line-clamp-2 sm:block">{post.excerpt}</p>}
+      <p class="mt-2 text-xs text-ink-500">
+        {date && <time datetime={published}>{date}</time>}
+        {date && post.readingMinutes > 0 && <span aria-hidden="true"> · </span>}
+        {post.readingMinutes > 0 && <span>{post.readingMinutes} min read</span>}
+      </p>
+    </div>
+  </article>
+)}
+
+{variant === 'default' && (
+  <article class:list={[card, 'flex h-full flex-col rounded-2xl shadow-sm hover:-translate-y-1 hover:shadow-glow hover:ring-brand-200 motion-reduce:hover:translate-y-0 dark:hover:ring-brand-700']}>
+    <div class="relative aspect-[16/9] overflow-hidden bg-ink-100">
+      {post.coverImage ? (
+        <img
+          src={post.coverImage}
+          alt={imgAlt}
+          width="800"
+          height="450"
+          loading={eager ? 'eager' : 'lazy'}
+          decoding="async"
+          class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+        />
+      ) : (
+        <div class={placeholder}><i class="fa-solid fa-pen-nib text-4xl" aria-hidden="true"></i></div>
+      )}
+      {post.featured && (
+        <span class="absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-brand-700 shadow-soft dark:bg-ink-950/90 dark:text-brand-300">
+          <i class="fa-solid fa-star text-[9px] text-brand-500" aria-hidden="true"></i> Featured
+        </span>
+      )}
+    </div>
+    <div class="flex flex-1 flex-col p-5 sm:p-6">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-ink-500">
+        {category && <a href={categoryPath(category)} class={chip}>{category}</a>}
+        {post.readingMinutes > 0 && <span>{post.readingMinutes} min read</span>}
+      </div>
+      <Heading class="mt-3 font-display text-lg font-bold leading-snug tracking-tight sm:text-xl">
+        <a href={href} class:list={[stretched, 'text-ink-900 transition-colors group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-400']}>
+          <Highlight text={post.title} query={highlight} />
+        </a>
+      </Heading>
+      {post.excerpt && (
+        <p class="mt-2.5 flex-1 text-[0.95rem] leading-relaxed text-ink-600 line-clamp-3"><Highlight text={post.excerpt} query={highlight} /></p>
+      )}
+      <div class="mt-5 flex items-center justify-between gap-3 border-t border-ink-100 pt-4 text-sm">
+        <Byline authors={authors} size={26} nameClass="truncate text-[13px] font-semibold text-ink-800 dark:text-ink-100" />
+        {date && <time datetime={published} class="shrink-0 text-xs text-ink-500">{date}</time>}
       </div>
     </div>
   </article>

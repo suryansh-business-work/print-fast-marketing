@@ -1,0 +1,202 @@
+---
+// One builder section. Types and fields: cms/server/src/lib/pageSchema.ts.
+import Hero from '@components/Hero.astro';
+import CTA from '@components/CTA.astro';
+import Shell from './Shell.astro';
+import Heading from './Heading.astro';
+import { button, gridCols, isExternal, type Section } from '../../lib/pages';
+
+interface Props {
+  section: Section;
+  /** The first hero on the page carries the h1. */
+  isFirst: boolean;
+}
+const { section: s, isFirst } = Astro.props;
+const dark = s.background === 'navy';
+const hid = `s-${s.id}-h`;
+const ext = (href: string) => (isExternal(href) ? { target: '_blank', rel: 'noopener noreferrer' } : {});
+const prose = ['prose prose-pf max-w-none dark:prose-invert', dark && 'prose-invert'];
+const ctaVariant = ({ white: 'gradient', muted: 'light', navy: 'navy' } as const)[s.background] ?? 'gradient';
+---
+
+{s.type === 'hero' && (
+  <div id={s.anchor || undefined}>
+    {isFirst ? (
+      <Hero
+        eyebrow={s.eyebrow || undefined}
+        title={s.heading}
+        description={s.subheading || undefined}
+        primaryCta={button(s.primaryLabel, s.primaryHref)}
+        secondaryCta={button(s.secondaryLabel, s.secondaryHref)}
+        trustItems={[]}
+        align={s.align}
+        image={s.image ? { src: s.image, alt: s.imageAlt } : undefined}
+      />
+    ) : (
+      <Shell background={s.background} labelledby={hid}>
+        <div class:list={[s.image && 'grid items-center gap-10 lg:grid-cols-2 lg:gap-16']}>
+          <div class:list={[s.align === 'center' && !s.image && 'mx-auto max-w-3xl text-center']}>
+            <Heading id={hid} eyebrow={s.eyebrow} heading={s.heading} intro={s.subheading} dark={dark} center={s.align === 'center' && !s.image} />
+            {(s.primaryLabel || s.secondaryLabel) && (
+              <div class:list={['-mt-4 flex flex-wrap gap-3', s.align === 'center' && !s.image && 'justify-center']}>
+                {s.primaryLabel && <a href={s.primaryHref} class="btn-primary" {...ext(s.primaryHref)}>{s.primaryLabel}</a>}
+                {s.secondaryLabel && <a href={s.secondaryHref} class={dark ? 'btn-ghost' : 'btn-outline'} {...ext(s.secondaryHref)}>{s.secondaryLabel}</a>}
+              </div>
+            )}
+          </div>
+          {s.image && <img src={s.image} alt={s.imageAlt} class="h-auto w-full rounded-2xl" loading="lazy" decoding="async" />}
+        </div>
+      </Shell>
+    )}
+  </div>
+)}
+
+{s.type === 'richText' && (
+  <Shell background={s.background} anchor={s.anchor} labelledby={s.heading ? hid : undefined}>
+    <div class:list={['mx-auto', s.width === 'narrow' ? 'max-w-3xl' : 'max-w-5xl']}>
+      {s.heading && <h2 id={hid} class:list={['heading-md mb-6', dark ? 'text-white' : 'text-ink-900 dark:text-white']}>{s.heading}</h2>}
+      <div class:list={prose} set:html={s.body} />
+    </div>
+  </Shell>
+)}
+
+{s.type === 'imageText' && (
+  <Shell background={s.background} anchor={s.anchor} labelledby={hid}>
+    <div class="grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
+      <div class:list={[s.imagePosition === 'left' && 'lg:order-2']}>
+        {s.eyebrow && <p class:list={['eyebrow', dark && '!bg-white/10 !text-white ring-1 ring-white/20']}>{s.eyebrow}</p>}
+        <h2 id={hid} class:list={['heading-lg', s.eyebrow && 'mt-4', dark ? 'text-white' : 'text-ink-900 dark:text-white']}>{s.heading}</h2>
+        {s.body && <div class:list={[...prose, 'mt-5']} set:html={s.body} />}
+        {s.ctaLabel && (
+          <a href={s.ctaHref} class="btn-primary mt-8" {...ext(s.ctaHref)}>
+            {s.ctaLabel} <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+          </a>
+        )}
+      </div>
+      <img
+        src={s.image}
+        alt={s.imageAlt}
+        class:list={['h-auto w-full rounded-2xl shadow-soft', s.imagePosition === 'left' && 'lg:order-1']}
+        loading="lazy"
+        decoding="async"
+      />
+    </div>
+  </Shell>
+)}
+
+{s.type === 'cards' && (
+  <Shell background={s.background} anchor={s.anchor} labelledby={s.heading ? hid : undefined}>
+    <Heading id={hid} eyebrow={s.eyebrow} heading={s.heading} intro={s.intro} dark={dark} />
+    <ul role="list" class:list={['grid gap-6', gridCols[s.columns] ?? gridCols[3]]}>
+      {s.items.map((c) => (
+        <li class:list={['card flex flex-col overflow-hidden', dark && '!bg-white/5 !ring-white/10']}>
+          {c.image && <img src={c.image} alt={c.imageAlt} class="aspect-[16/10] w-full object-cover" loading="lazy" decoding="async" />}
+          <div class="flex flex-1 flex-col p-6">
+            <h3 class:list={['text-xl font-bold', dark ? 'text-white' : 'text-ink-900 dark:text-white']}>{c.title}</h3>
+            {c.text && <p class:list={['mt-3 leading-relaxed', dark ? 'text-ink-200' : 'text-ink-600 dark:text-ink-300']}>{c.text}</p>}
+            {c.linkLabel && (
+              <a
+                href={c.href}
+                class:list={['mt-auto inline-flex items-center gap-2 pt-5 text-sm font-bold', dark ? 'text-white hover:text-brand-300' : 'text-brand-700 hover:text-brand-800 dark:text-brand-300']}
+                {...ext(c.href)}
+              >
+                {c.linkLabel} <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+                <span class="sr-only">: {c.title}</span>
+              </a>
+            )}
+          </div>
+        </li>
+      ))}
+    </ul>
+  </Shell>
+)}
+
+{s.type === 'stats' && (
+  <Shell background={s.background} anchor={s.anchor} labelledby={s.heading ? hid : undefined} tight>
+    <Heading id={hid} heading={s.heading} dark={dark} />
+    <dl class:list={['grid gap-6 text-center', gridCols[Math.min(4, Math.max(2, s.items.length))]]}>
+      {s.items.map((st) => (
+        <div class:list={['card px-6 py-8', dark && '!bg-white/5 !ring-white/10']}>
+          <dt class:list={['text-sm font-semibold uppercase tracking-[0.14em]', dark ? 'text-ink-200' : 'text-ink-500 dark:text-ink-300']}>{st.label}</dt>
+          <dd class:list={['order-first text-4xl font-bold sm:text-5xl', dark ? 'text-white' : 'text-brand-700 dark:text-brand-300']}>{st.value}</dd>
+        </div>
+      ))}
+    </dl>
+  </Shell>
+)}
+
+{s.type === 'cta' && (
+  <div id={s.anchor || undefined} class="scroll-mt-24">
+    {s.primaryLabel ? (
+      <CTA
+        title={s.heading}
+        description={s.text || undefined}
+        primaryCta={{ label: s.primaryLabel, href: s.primaryHref }}
+        secondaryCta={button(s.secondaryLabel, s.secondaryHref)}
+        variant={ctaVariant}
+      />
+    ) : (
+      <Shell background={s.background} labelledby={hid}>
+        <Heading id={hid} heading={s.heading} intro={s.text} dark={dark} />
+      </Shell>
+    )}
+  </div>
+)}
+
+{s.type === 'faq' && (
+  <Shell background={s.background} anchor={s.anchor} labelledby={s.heading ? hid : undefined}>
+    <Heading id={hid} heading={s.heading} intro={s.intro} dark={dark} />
+    <div class="mx-auto max-w-3xl space-y-3">
+      {s.items.map((f) => (
+        <details class:list={['group card px-6 py-1', dark && '!bg-white/5 !ring-white/10']}>
+          <summary
+            class:list={[
+              'flex cursor-pointer list-none items-center justify-between gap-4 py-4 text-left text-lg font-semibold [&::-webkit-details-marker]:hidden',
+              'focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded-md',
+              dark ? 'text-white' : 'text-ink-900 dark:text-white',
+            ]}
+          >
+            {f.question}
+            <i class="fa-solid fa-chevron-down text-sm transition-transform group-open:rotate-180" aria-hidden="true"></i>
+          </summary>
+          <p class:list={['whitespace-pre-line pb-5 leading-relaxed', dark ? 'text-ink-200' : 'text-ink-600 dark:text-ink-300']}>{f.answer}</p>
+        </details>
+      ))}
+    </div>
+  </Shell>
+)}
+
+{s.type === 'gallery' && (
+  <Shell background={s.background} anchor={s.anchor} labelledby={s.heading ? hid : undefined}>
+    <Heading id={hid} heading={s.heading} dark={dark} />
+    <ul role="list" class:list={['grid gap-4 sm:gap-6', gridCols[s.columns] ?? gridCols[3]]}>
+      {s.items.map((g) => (
+        <li>
+          <figure>
+            <img src={g.src} alt={g.alt} class="aspect-[4/3] w-full rounded-2xl object-cover" loading="lazy" decoding="async" />
+            {g.caption && <figcaption class:list={['mt-2 text-sm', dark ? 'text-ink-200' : 'text-ink-500 dark:text-ink-300']}>{g.caption}</figcaption>}
+          </figure>
+        </li>
+      ))}
+    </ul>
+  </Shell>
+)}
+
+{s.type === 'video' && s.embedUrl && (
+  <Shell background={s.background} anchor={s.anchor} labelledby={s.heading ? hid : undefined}>
+    <Heading id={hid} heading={s.heading} dark={dark} />
+    <figure class="mx-auto max-w-4xl">
+      <div class="aspect-video overflow-hidden rounded-2xl bg-ink-900 shadow-soft">
+        <iframe
+          src={s.embedUrl}
+          title={s.heading || s.caption || 'Video'}
+          class="h-full w-full"
+          loading="lazy"
+          allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          allowfullscreen
+        ></iframe>
+      </div>
+      {s.caption && <figcaption class:list={['mt-3 text-center text-sm', dark ? 'text-ink-200' : 'text-ink-500 dark:text-ink-300']}>{s.caption}</figcaption>}
+    </figure>
+  </Shell>
+)}

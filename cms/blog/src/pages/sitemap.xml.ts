@@ -1,19 +1,32 @@
-// /blog/sitemap.xml — the blog home, every published post and every category.
+// /blog/sitemap.xml — the blog home, every published post, category, author and
+// archive month, plus the published builder pages (print-fast.com/<slug>/)
+// managed in the CMS.
 import type { APIRoute } from 'astro';
-import { getCategories, getSitemap } from '../lib/cms';
-import { absolute, blogHome, categoryPath, escapeXml, postPath } from '../lib/blog';
+import { getArchive, getAuthors, getCategories, getFullSitemap } from '../lib/cms';
+import { absolute, archivePath, authorPath, authorsPath, blogHome, categoryPath, escapeXml, postPath } from '../lib/blog';
 
 const urlEntry = (loc: string, lastmod?: string) =>
   `  <url>\n    <loc>${escapeXml(loc)}</loc>${lastmod ? `\n    <lastmod>${escapeXml(lastmod)}</lastmod>` : ''}\n  </url>`;
 
 export const GET: APIRoute = async () => {
   try {
-    const [posts, categories] = await Promise.all([getSitemap(), getCategories().catch(() => [])]);
+    const [{ posts, pages }, categories, authors, archive] = await Promise.all([
+      getFullSitemap(),
+      getCategories().catch(() => []),
+      getAuthors().catch(() => []),
+      getArchive().catch(() => []),
+    ]);
     const newest = posts.map((p) => p.updatedAt).sort().at(-1);
+    const live = authors.filter((a) => a.count > 0);
     const entries = [
       urlEntry(absolute(blogHome()), newest),
       ...posts.map((p) => urlEntry(absolute(postPath(p.slug)), p.updatedAt)),
       ...categories.filter((c) => c.count > 0).map((c) => urlEntry(absolute(categoryPath(c.slug)))),
+      ...(live.length ? [urlEntry(absolute(authorsPath()))] : []),
+      ...live.map((a) => urlEntry(absolute(authorPath(a.slug)))),
+      ...(archive.length ? [urlEntry(absolute(archivePath()))] : []),
+      ...archive.filter((m) => m.count > 0).map((m) => urlEntry(absolute(archivePath(m.year, m.month)))),
+      ...pages.map((p) => urlEntry(absolute(p.path), p.updatedAt)),
     ];
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">

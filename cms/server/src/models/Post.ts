@@ -1,5 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type HydratedDocument } from 'mongoose';
 import { slugify } from '../lib/text.js';
+import { AUTHOR_CARD_FIELDS, authorCard } from './Author.js';
 
 const schema = new Schema(
   {
@@ -14,7 +15,9 @@ const schema = new Schema(
     // Kebab-case copies so /blog/category/<slug>/ can filter on an index.
     categorySlugs: { type: [String], default: [], index: true },
     tagSlugs: { type: [String], default: [], index: true },
+    /** Display name(s), kept in step with `authors` (RSS, older clients). */
     authorName: { type: String, default: '' },
+    authors: { type: [{ type: Schema.Types.ObjectId, ref: 'Author' }], default: [], index: true },
     status: { type: String, enum: ['draft', 'published'], default: 'draft', index: true },
     publishedAt: { type: Date, default: null, index: true },
     featured: { type: Boolean, default: false },
@@ -35,6 +38,14 @@ schema.pre('validate', function () {
   if (this.status === 'published' && !this.publishedAt) this.publishedAt = new Date();
 });
 
+// Every read comes with its authors, in the order they were listed.
+schema.pre(/^find/, function (this: mongoose.Query<unknown, unknown>) {
+  if (!this.getOptions().lean) this.populate('authors', AUTHOR_CARD_FIELDS);
+});
+schema.post('save', async function (doc) {
+  await doc.populate('authors', AUTHOR_CARD_FIELDS);
+});
+
 export type PostDoc = HydratedDocument<InferSchemaType<typeof schema>>;
 export const Post = mongoose.model('Post', schema);
 
@@ -51,6 +62,7 @@ export const serializePost = (p: PostDoc, withContent = true) => ({
   categories: p.categories,
   tags: p.tags,
   authorName: p.authorName,
+  authors: ((p.authors ?? []) as unknown[]).map(authorCard).filter((a): a is NonNullable<ReturnType<typeof authorCard>> => !!a),
   status: p.status,
   publishedAt: iso(p.publishedAt),
   featured: p.featured,

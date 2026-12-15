@@ -1,0 +1,147 @@
+---
+// Listing sidebar: search, topics, tags, authors, archive, RSS and a CTA.
+import AuthorAvatar from './AuthorAvatar.astro';
+import ArchiveList from './ArchiveList.astro';
+import SearchForm from './SearchForm.astro';
+import type { SidebarData } from '../lib/listing';
+import { authorPath, authorsPath, categoryPath, tagPath } from '../lib/blog';
+
+export interface Props {
+  data: SidebarData;
+  activeCategory?: string;
+  activeTag?: string;
+  activeAuthor?: string;
+  activeYear?: number;
+  activeMonth?: number;
+  /** Leave out the search box (pages with a big one in the hero). */
+  showSearch?: boolean;
+}
+
+const { data, activeCategory, activeTag, activeAuthor, activeYear, activeMonth, showSearch = false } = Astro.props;
+const tags = data.tags.slice(0, 24);
+const maxTag = Math.max(1, ...tags.map((t) => t.count));
+const authors = data.authors.slice(0, 6);
+const box = 'rounded-2xl bg-white p-6 ring-1 ring-ink-100 dark:bg-ink-900 dark:ring-ink-800';
+const title = 'flex items-center gap-2 font-display text-base font-extrabold text-ink-900';
+---
+
+<aside aria-label="Explore the blog" class="space-y-6">
+  {showSearch && (
+    <section class={box} aria-labelledby="sb-search">
+      <h2 id="sb-search" class={title}><i class="fa-solid fa-magnifying-glass text-sm text-brand-600" aria-hidden="true"></i> Search</h2>
+      <SearchForm id="sidebar-search" size="md" class="mt-4" />
+    </section>
+  )}
+
+  {data.categories.length > 0 && (
+    <section class={box} aria-labelledby="sb-topics">
+      <h2 id="sb-topics" class={title}><i class="fa-solid fa-layer-group text-sm text-brand-600" aria-hidden="true"></i> Topics</h2>
+      <ul class="mt-4 space-y-1">
+        {data.categories.map((c) => {
+          const on = c.slug === activeCategory;
+          return (
+            <li>
+              <a
+                href={categoryPath(c.slug)}
+                aria-current={on ? 'page' : undefined}
+                class:list={[
+                  'group flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-sm transition-colors',
+                  on ? 'bg-brand-600 font-semibold text-white' : 'text-ink-700 hover:bg-ink-50 hover:text-brand-600 dark:text-ink-200 dark:hover:bg-ink-800',
+                ]}
+              >
+                <span class="truncate">{c.name}</span>
+                <span class:list={['rounded-full px-2 py-0.5 text-[11px] font-bold', on ? 'bg-white/20 text-white' : 'bg-ink-100 text-ink-700 dark:text-ink-200']}>
+                  {c.count}<span class="sr-only"> articles</span>
+                </span>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  )}
+
+  {tags.length > 0 && (
+    <section class={box} aria-labelledby="sb-tags">
+      <h2 id="sb-tags" class={title}><i class="fa-solid fa-hashtag text-sm text-brand-600" aria-hidden="true"></i> Popular tags</h2>
+      <ul class="mt-4 flex flex-wrap gap-2">
+        {tags.map((t) => {
+          const on = t.slug === activeTag;
+          const weight = t.count / maxTag;
+          return (
+            <li>
+              <a
+                href={tagPath(t.slug)}
+                aria-current={on ? 'page' : undefined}
+                class:list={[
+                  'inline-flex items-center gap-1 rounded-full px-3 py-1.5 ring-1 transition-colors',
+                  weight > 0.66 ? 'text-sm font-bold' : weight > 0.33 ? 'text-[13px] font-semibold' : 'text-xs font-semibold',
+                  on
+                    ? 'bg-brand-600 text-white ring-brand-600'
+                    : 'bg-ink-50 text-ink-700 ring-ink-200 hover:bg-brand-50 hover:text-brand-700 hover:ring-brand-200 dark:bg-ink-800 dark:text-ink-200 dark:ring-ink-700',
+                ]}
+              >
+                <span aria-hidden="true" class:list={[on ? 'text-white/80' : 'text-ink-400']}>#</span>{t.name}
+                <span class="sr-only">({t.count} articles)</span>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  )}
+
+  {authors.length > 0 && (
+    <section class={box} aria-labelledby="sb-authors">
+      <div class="flex items-center justify-between gap-3">
+        <h2 id="sb-authors" class={title}><i class="fa-solid fa-user-pen text-sm text-brand-600" aria-hidden="true"></i> Authors</h2>
+        {data.authors.length > 0 && <a href={authorsPath()} class="text-xs font-bold text-brand-600 hover:text-brand-700">View all<span class="sr-only"> authors</span></a>}
+      </div>
+      <ul class="mt-4 space-y-1">
+        {authors.map((a) => {
+          const on = a.slug === activeAuthor;
+          return (
+            <li>
+              <a
+                href={authorPath(a.slug)}
+                aria-current={on ? 'page' : undefined}
+                class:list={['flex items-center gap-3 rounded-xl p-2 transition-colors', on ? 'bg-ink-50 dark:bg-ink-800' : 'hover:bg-ink-50 dark:hover:bg-ink-800']}
+              >
+                <AuthorAvatar name={a.name} avatar={a.avatar} size={40} />
+                <span class="min-w-0 flex-1">
+                  <span class="block truncate text-sm font-bold text-ink-900">{a.name}</span>
+                  <span class="block truncate text-xs text-ink-500">{a.role || `${a.count} article${a.count === 1 ? '' : 's'}`}</span>
+                </span>
+                {a.role && <span class="shrink-0 text-xs font-semibold text-ink-500">{a.count}<span class="sr-only"> articles</span></span>}
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  )}
+
+  {data.archive.length > 0 && (
+    <section class={box} aria-labelledby="sb-archive">
+      <h2 id="sb-archive" class={title}><i class="fa-solid fa-box-archive text-sm text-brand-600" aria-hidden="true"></i> Archive</h2>
+      <div class="mt-4">
+        <ArchiveList months={data.archive} activeYear={activeYear} activeMonth={activeMonth} />
+      </div>
+    </section>
+  )}
+
+  <section class="relative overflow-hidden rounded-2xl bg-ink-900 p-6 text-white shadow-soft dark:bg-ink-950 dark:ring-1 dark:ring-ink-800" aria-labelledby="sb-cta">
+    <span aria-hidden="true" class="absolute -right-12 -top-12 h-40 w-40 rounded-full bg-brand-500/30 blur-3xl"></span>
+    <i class="fa-solid fa-bullhorn relative text-2xl text-brand-400" aria-hidden="true"></i>
+    <h2 id="sb-cta" class="relative mt-3 font-display text-lg font-extrabold leading-snug text-white">Want these results for your business?</h2>
+    <p class="relative mt-2 text-sm leading-relaxed text-white/80">
+      We run SEO, ads, social and direct mail for home-service contractors. Get a free, no-pressure strategy call.
+    </p>
+    <a href="/contact-us/" class="btn relative mt-5 w-full bg-brand-600 text-white hover:bg-brand-700">
+      Free strategy call <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+    </a>
+    <a href="/blog/rss.xml" class="relative mt-4 flex items-center justify-center gap-2 text-sm font-semibold text-white/85 hover:text-white">
+      <i class="fa-solid fa-rss text-brand-400" aria-hidden="true"></i> Follow via RSS
+    </a>
+  </section>
+</aside>

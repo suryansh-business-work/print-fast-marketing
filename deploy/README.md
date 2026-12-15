@@ -9,9 +9,11 @@ provisions the server.
 | `print-fast-shop` | 127.0.0.1:9001 | `shop.print-fast.com` | `/healthz` |
 | `roas-client` | 127.0.0.1:9002 | `roas.print-fast.com` | `/` |
 | `roas-server` | 127.0.0.1:9003 | `roas-server.print-fast.com` | `/api/v1/health` |
-| `print-fast-cms` | 127.0.0.1:9004 | `print-fast.com/{admin,blog,api/cms,media}/` (mounted) | `/api/cms/health` |
+| `print-fast-cms` | 127.0.0.1:9004 | `print-fast.com/{admin,blog,api/cms,media}/` (mounted), plus page URLs of both sites (see below) | `/api/cms/health` |
 
 Containers only ever bind to loopback. Host Nginx terminates TLS and proxies.
+
+**CMS-first page routing.** The `pages` entry of `print-fast-cms` in `apps.json` changes `location /` on print-fast.com and shop.print-fast.com: every page URL goes to the CMS first. The CMS answers pages built or imported in Admin → Pages, plus the MCP OAuth endpoints (`/authorize`, `/token`, `/register`, `/revoke`, `/.well-known/oauth-*`) on print-fast.com. Everything else gets a fast `404`, and Nginx then serves the static container (`error_page 404 5xx = @pf_static`, 2 s connect timeout). URLs ending in a file extension go straight to the static container. To turn this off, remove `pages` and redeploy.
 
 ## `apps.json` is the single source of truth
 

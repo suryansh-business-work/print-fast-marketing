@@ -80,6 +80,56 @@ location ^~ ${prefix} {
     .join('\n')
     .replace(/^(?=.)/, '\n');
 
+// An app that lists another app in "pages.apps" (the CMS) answers that site's
+// page URLs first: it serves pages edited or added in the CMS and answers 404
+// for everything else, which Nginx then serves from the site's own container.
+// If the CMS is down the same fallback applies, so the static site keeps
+// working. Files (anything with an extension) skip the CMS entirely.
+const pagesProviderFor = (appName) => manifest.apps.find((m) => m.pages?.apps?.includes(appName));
+
+const staticProxy = (app) =>
+  [
+    `proxy_pass http://127.0.0.1:${app.hostPort};`,
+    'proxy_http_version 1.1;',
+    'proxy_set_header Host $host;',
+    'proxy_set_header X-Real-IP $remote_addr;',
+    'proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
+    'proxy_set_header X-Forwarded-Proto $scheme;',
+    'proxy_set_header Upgrade $http_upgrade;',
+    'proxy_set_header Connection "";',
+    'proxy_read_timeout 90s;',
+  ]
+    .map((l) => `    ${l}`)
+    .join('\n');
+
+const rootLocation = (app) => {
+  const cms = pagesProviderFor(app.name);
+  if (!cms) return `location / {\n${staticProxy(app)}\n}`;
+  return `# Page URLs: ${cms.title} first (pages edited in the CMS), this site's container otherwise.
+location / {
+    proxy_pass http://127.0.0.1:${cms.hostPort};
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Connection "";
+    proxy_connect_timeout 2s;
+    proxy_read_timeout 20s;
+    proxy_intercept_errors on;
+    error_page 404 500 502 503 504 = @pf_static;
+}
+
+# Files never come from the CMS here.
+location ~* \\.[a-z0-9]{1,8}$ {
+${staticProxy(app)}
+}
+
+location @pf_static {
+${staticProxy(app)}
+}`;
+};
+
 const snippet = (app) => `${banner}
 # ${app.title} — proxied to the container on 127.0.0.1:${app.hostPort}.
 
@@ -92,17 +142,7 @@ location /.well-known/acme-challenge/ {
 }
 ${redirectsFor(app.name)}${mountsFor(app.name)}
 
-location / {
-    proxy_pass http://127.0.0.1:${app.hostPort};
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "";
-    proxy_read_timeout 90s;
-}
+${rootLocation(app)}
 `;
 
 const vhost = (app) => `${banner}

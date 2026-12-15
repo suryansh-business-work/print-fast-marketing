@@ -6,16 +6,24 @@ import PostCard from '../components/PostCard.astro';
 import Breadcrumbs from '../components/Breadcrumbs.astro';
 import StatusState from '../components/StatusState.astro';
 import ShareButtons from '../components/ShareButtons.astro';
+import Byline from '../components/Byline.astro';
+import AuthorBio from '../components/AuthorBio.astro';
+import TableOfContents from '../components/TableOfContents.astro';
 import { getPost, isNotFound, listPosts, type Post } from '../lib/cms';
+import { buildToc } from '../lib/toc';
 import {
   absolute,
   absoluteImage,
+  authorPath,
   blogHome,
   categoryPath,
   formatDate,
+  joinNames,
+  postAuthors,
   postPath,
   safeDecode,
   setCache,
+  socialLinks,
   tagPath,
 } from '../lib/blog';
 
@@ -23,12 +31,16 @@ const slug = safeDecode(Astro.params.slug ?? '').toLowerCase();
 
 let post: Post | null = null;
 let related: Post[] = [];
+let previous: Post | null = null;
+let next: Post | null = null;
 let state: 'ok' | 'not-found' | 'unavailable' = 'ok';
 
 try {
   const data = await getPost(slug);
   post = data.post;
   related = (data.related ?? []).filter((p) => p.slug !== slug).slice(0, 3);
+  previous = data.previous ?? null;
+  next = data.next ?? null;
 } catch (err) {
   state = isNotFound(err) ? 'not-found' : 'unavailable';
   if (!isNotFound(err)) console.error('[blog] post failed:', err instanceof Error ? err.message : err);
@@ -52,17 +64,16 @@ const published = post ? post.publishedAt ?? post.createdAt : undefined;
 const dateLabel = formatDate(published);
 const updatedLabel = post && formatDate(post.updatedAt) !== dateLabel ? formatDate(post.updatedAt) : '';
 const description = post ? post.seoDescription || post.excerpt : undefined;
+const authors = post ? postAuthors(post) : [];
+const authorNames = joinNames(authors.map((a) => a.name));
+const { html: bodyHtml, toc } = buildToc(post?.content ?? '');
+const showToc = toc.length >= 2;
 const breadcrumbs = [
   { name: 'Home', href: '/' },
   { name: 'Blog', href: blogHome() },
+  ...(post?.categories[0] ? [{ name: post.categories[0], href: categoryPath(post.categories[0]) }] : []),
   ...(post ? [{ name: post.title, href: postPath(post.slug) }] : []),
 ];
-const initials = (post?.authorName || 'PrintFast')
-  .split(/\s+/)
-  .map((w) => w[0])
-  .join('')
-  .slice(0, 2)
-  .toUpperCase();
 
 const schema = post
   ? {
@@ -75,7 +86,21 @@ const schema = post
       image: absoluteImage(post.coverImage),
       datePublished: published,
       dateModified: post.updatedAt,
-      author: { '@type': 'Person', name: post.authorName || 'PrintFast' },
+      author: authors.map((a) =>
+        a.slug
+          ? {
+              '@type': 'Person',
+              '@id': `${absolute(authorPath(a.slug))}#person`,
+              name: a.name,
+              url: absolute(authorPath(a.slug)),
+              jobTitle: a.role || undefined,
+              image: absoluteImage(a.avatar || null),
+              sameAs: socialLinks(a.social, a.website).length ? socialLinks(a.social, a.website).map((l) => l.href) : undefined,
+            }
+          : a.name === 'PrintFast Team'
+            ? { '@type': 'Organization', name: 'PrintFast Digital Marketing', url: absolute('/') }
+            : { '@type': 'Person', name: a.name },
+      ),
       publisher: {
         '@type': 'Organization',
         name: 'PrintFast Digital Marketing',
@@ -83,6 +108,7 @@ const schema = post
       },
       articleSection: post.categories[0],
       keywords: post.tags.join(', ') || undefined,
+      wordCount: post.readingMinutes ? post.readingMinutes * 220 : undefined,
       timeRequired: post.readingMinutes ? `PT${post.readingMinutes}M` : undefined,
       isPartOf: { '@id': `${absolute(blogHome())}#blog` },
     }
@@ -96,7 +122,7 @@ const schema = post
     canonical={canonical}
     ogImage={post.coverImage ?? undefined}
     ogType="article"
-    author={post.authorName || undefined}
+    author={authorNames || undefined}
     keywords={post.tags.length ? post.tags : undefined}
     publishedTime={published}
     modifiedTime={post.updatedAt}
@@ -105,142 +131,183 @@ const schema = post
   >
     <link slot="head" rel="alternate" type="application/rss+xml" title="PrintFast Blog" href={absolute('/blog/rss.xml')} />
 
-    <!-- Article header -->
-    <section class="relative overflow-hidden">
-      <div aria-hidden="true" class="absolute inset-0 -z-10 bg-hero-radial"></div>
-      <div aria-hidden="true" class="absolute inset-0 -z-10 bg-grid-light bg-grid-32 opacity-40 [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]"></div>
-      <div class="container-pf pb-10 pt-10 lg:pt-14">
-        <Breadcrumbs items={breadcrumbs} />
-        <div class="mt-8 max-w-4xl">
-          {post.categories.length > 0 && (
-            <ul class="flex flex-wrap gap-2" aria-label="Categories">
-              {post.categories.map((c) => (
-                <li>
-                  <a href={categoryPath(c)} class="eyebrow transition-colors hover:bg-brand-500 hover:text-white">
-                    <i class="fa-solid fa-folder-open text-[10px]" aria-hidden="true"></i> {c}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          )}
-          <h1 class="mt-5 text-3xl font-extrabold leading-[1.12] sm:text-4xl lg:text-5xl">{post.title}</h1>
-          {post.excerpt && <p class="lead mt-5 max-w-3xl">{post.excerpt}</p>}
+    <!-- Reading progress -->
+    <div aria-hidden="true" class="pointer-events-none fixed inset-x-0 top-0 z-[70] h-1">
+      <div data-progress class="h-full w-full origin-left scale-x-0 bg-gradient-to-r from-brand-600 via-brand-500 to-accent-500"></div>
+    </div>
 
-          <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm text-ink-600">
-            <span class="inline-flex items-center gap-3">
-              <span class="grid h-10 w-10 place-items-center rounded-full bg-ink-900 text-xs font-extrabold text-white ring-2 ring-brand-500/60" aria-hidden="true">{initials}</span>
-              <span>
-                <span class="block text-xs uppercase tracking-wide text-ink-500">Written by</span>
-                <span class="font-bold text-ink-900">{post.authorName || 'PrintFast Team'}</span>
-              </span>
-            </span>
-            {dateLabel && (
-              <span class="inline-flex items-center gap-2">
-                <i class="fa-solid fa-calendar-days text-brand-500" aria-hidden="true"></i>
-                <time datetime={published}>{dateLabel}</time>
-              </span>
+    <article data-article>
+      <!-- Header -->
+      <header class="relative overflow-hidden">
+        <div aria-hidden="true" class="absolute inset-0 -z-10 bg-hero-radial"></div>
+        <div aria-hidden="true" class="absolute inset-0 -z-10 bg-grid-light bg-grid-32 opacity-30 [mask-image:radial-gradient(ellipse_at_top,black,transparent_70%)]"></div>
+        <div class="container-pf pb-10 pt-8 lg:pb-12 lg:pt-12">
+          <Breadcrumbs items={breadcrumbs} />
+          <div class="mx-auto mt-10 max-w-6xl lg:mt-14"><div class="max-w-4xl">
+            {post.categories.length > 0 && (
+              <ul class="flex flex-wrap gap-2" aria-label="Topics">
+                {post.categories.map((c) => (
+                  <li>
+                    <a href={categoryPath(c)} class="eyebrow transition-colors hover:bg-brand-600 hover:text-white">{c}</a>
+                  </li>
+                ))}
+              </ul>
             )}
-            {post.readingMinutes > 0 && (
-              <span class="inline-flex items-center gap-2">
-                <i class="fa-solid fa-clock text-brand-500" aria-hidden="true"></i> {post.readingMinutes} min read
-              </span>
+            <h1 class="mt-5 font-display text-[2.1rem] font-extrabold leading-[1.1] tracking-tight text-balance sm:text-5xl lg:text-[3.6rem] lg:leading-[1.06]">{post.title}</h1>
+            {post.excerpt && <p class="mt-6 max-w-3xl text-lg leading-relaxed text-ink-600 text-pretty sm:text-xl">{post.excerpt}</p>}
+
+            <div class="mt-8 flex flex-col gap-5 border-t border-ink-100 pt-6 sm:flex-row sm:items-center sm:justify-between dark:border-ink-800">
+              <Byline authors={authors} size={44} linked prefix="By" nameClass="text-base font-bold text-ink-900 dark:text-white" />
+              <ul class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink-600" aria-label="Article details">
+                {dateLabel && (
+                  <li class="inline-flex items-center gap-2">
+                    <i class="fa-solid fa-calendar-days text-brand-600" aria-hidden="true"></i>
+                    <span class="sr-only">Published</span><time datetime={published}>{dateLabel}</time>
+                  </li>
+                )}
+                {updatedLabel && (
+                  <li class="inline-flex items-center gap-2">
+                    <i class="fa-solid fa-rotate text-ink-500" aria-hidden="true"></i>
+                    Updated <time datetime={post.updatedAt}>{updatedLabel}</time>
+                  </li>
+                )}
+                {post.readingMinutes > 0 && (
+                  <li class="inline-flex items-center gap-2">
+                    <i class="fa-solid fa-clock text-brand-600" aria-hidden="true"></i> {post.readingMinutes} min read
+                  </li>
+                )}
+              </ul>
+            </div>
+          </div></div>
+        </div>
+      </header>
+
+      {post.coverImage && (
+        <div class="container-pf">
+          <figure class="mx-auto max-w-6xl">
+            <div class="aspect-[16/9] overflow-hidden rounded-3xl bg-ink-100 ring-1 ring-ink-100 shadow-soft dark:ring-ink-800">
+              <img
+                src={post.coverImage}
+                alt={post.coverImageAlt || ''}
+                width="1600"
+                height="900"
+                loading="eager"
+                decoding="async"
+                fetchpriority="high"
+                class="h-full w-full object-cover"
+              />
+            </div>
+          </figure>
+        </div>
+      )}
+
+      <!-- Body -->
+      <div class="container-pf py-12 sm:py-16">
+        <div class="mx-auto grid max-w-6xl gap-10 lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-14 xl:grid-cols-[minmax(0,1fr)_18rem]">
+          <div class="min-w-0">
+            {showToc && (
+              <div class="mb-10 lg:hidden">
+                <TableOfContents items={toc} variant="details" />
+              </div>
             )}
-            {updatedLabel && (
-              <span class="inline-flex items-center gap-2 text-ink-500">
-                <i class="fa-solid fa-rotate text-ink-400" aria-hidden="true"></i> Updated <time datetime={post.updatedAt}>{updatedLabel}</time>
-              </span>
-            )}
+
+            <div
+              class="pf-article prose prose-pf prose-lg max-w-[68ch] dark:prose-invert
+                     prose-headings:font-display prose-headings:font-extrabold prose-headings:tracking-tight prose-headings:scroll-mt-28
+                     prose-h2:mt-14 prose-h2:text-[1.75rem] prose-h2:leading-tight prose-h3:mt-10 prose-h3:text-[1.35rem]
+                     prose-p:leading-[1.8] prose-li:leading-[1.75]
+                     prose-a:font-semibold prose-a:underline-offset-4 hover:prose-a:text-brand-700 dark:hover:prose-a:text-brand-300
+                     prose-img:rounded-2xl prose-img:shadow-soft
+                     prose-code:rounded prose-code:bg-ink-100 prose-code:px-1.5 prose-code:py-0.5 prose-code:font-semibold
+                     prose-code:before:content-none prose-code:after:content-none dark:prose-code:bg-ink-800
+                     prose-pre:rounded-2xl prose-pre:shadow-soft
+                     prose-th:text-ink-900 dark:prose-th:text-white
+                     prose-li:marker:text-brand-500"
+              set:html={bodyHtml}
+            />
+
+            <footer class="mt-14 max-w-[68ch] space-y-10">
+              {post.tags.length > 0 && (
+                <div class="flex flex-wrap items-center gap-2">
+                  <h2 class="mr-2 text-sm font-extrabold uppercase tracking-[0.14em] text-ink-500">Tags</h2>
+                  <ul class="flex flex-wrap gap-2">
+                    {post.tags.map((t) => (
+                      <li>
+                        <a href={tagPath(t)} class="inline-flex items-center rounded-full bg-ink-50 px-3 py-1.5 text-sm font-semibold text-ink-700 ring-1 ring-ink-200 transition-colors hover:bg-brand-50 hover:text-brand-700 hover:ring-brand-300 dark:bg-ink-900 dark:text-ink-200 dark:ring-ink-700">
+                          <span class="text-ink-400" aria-hidden="true">#</span>{t}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div class="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-ink-50 p-5 ring-1 ring-ink-100 dark:bg-ink-900 dark:ring-ink-800">
+                <p class="font-display text-base font-bold text-ink-900">Found this useful? Share it.</p>
+                <ShareButtons url={canonical} title={post.title} />
+              </div>
+
+              <section aria-labelledby="about-authors" class="space-y-4">
+                <h2 id="about-authors" class="font-display text-xl font-extrabold">About the {authors.length > 1 ? 'authors' : 'author'}</h2>
+                {authors.map((a) => <AuthorBio author={a} />)}
+              </section>
+
+              {(previous || next) && (
+                <nav aria-label="More articles" class="grid gap-4 sm:grid-cols-2">
+                  {previous ? (
+                    <a href={postPath(previous.slug)} rel="prev" class="group flex flex-col rounded-2xl bg-white p-5 ring-1 ring-ink-100 transition hover:ring-brand-300 hover:shadow-soft dark:bg-ink-900 dark:ring-ink-800">
+                      <span class="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.14em] text-ink-500">
+                        <i class="fa-solid fa-arrow-left text-[10px] transition-transform group-hover:-translate-x-0.5" aria-hidden="true"></i> Previous article
+                      </span>
+                      <span class="mt-2 font-display font-bold leading-snug text-ink-900 line-clamp-2 group-hover:text-brand-600">{previous.title}</span>
+                    </a>
+                  ) : <span class="hidden sm:block" aria-hidden="true"></span>}
+                  {next && (
+                    <a href={postPath(next.slug)} rel="next" class="group flex flex-col rounded-2xl bg-white p-5 text-right ring-1 ring-ink-100 transition hover:ring-brand-300 hover:shadow-soft dark:bg-ink-900 dark:ring-ink-800">
+                      <span class="inline-flex items-center justify-end gap-2 text-xs font-extrabold uppercase tracking-[0.14em] text-ink-500">
+                        Next article <i class="fa-solid fa-arrow-right text-[10px] transition-transform group-hover:translate-x-0.5" aria-hidden="true"></i>
+                      </span>
+                      <span class="mt-2 font-display font-bold leading-snug text-ink-900 line-clamp-2 group-hover:text-brand-600">{next.title}</span>
+                    </a>
+                  )}
+                </nav>
+              )}
+            </footer>
           </div>
+
+          <!-- Rail -->
+          <aside class="hidden lg:block" aria-label="Article tools">
+            <div class="sticky top-28 space-y-8">
+              {showToc && (
+                <div class="max-h-[calc(100vh-22rem)] overflow-y-auto pr-1 [scrollbar-width:thin]">
+                  <TableOfContents items={toc} variant="rail" />
+                </div>
+              )}
+              <div>
+                <p class="text-xs font-extrabold uppercase tracking-[0.16em] text-ink-500">Share</p>
+                <div class="mt-3"><ShareButtons url={canonical} title={post.title} /></div>
+              </div>
+              <div class="relative overflow-hidden rounded-2xl bg-ink-900 p-6 text-white shadow-soft dark:bg-ink-950 dark:ring-1 dark:ring-ink-800">
+                <span aria-hidden="true" class="absolute -right-14 -top-14 h-40 w-40 rounded-full bg-brand-500/30 blur-3xl"></span>
+                <p class="relative font-display text-lg font-extrabold leading-snug text-white">Want this working for your business?</p>
+                <p class="relative mt-2 text-sm leading-relaxed text-white/80">Get a free, no-pressure strategy call with our team.</p>
+                <a href="/contact-us/" class="btn relative mt-5 w-full bg-brand-600 px-4 text-white hover:bg-brand-700">
+                  Free strategy call <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+                </a>
+              </div>
+            </div>
+          </aside>
         </div>
       </div>
-    </section>
-
-    {post.coverImage && (
-      <div class="container-pf">
-        <figure class="overflow-hidden rounded-3xl bg-ink-100 ring-1 ring-ink-100 shadow-soft dark:ring-ink-800">
-          <img
-            src={post.coverImage}
-            alt={post.coverImageAlt || post.title}
-            width="1600"
-            height="840"
-            decoding="async"
-            fetchpriority="high"
-            class="aspect-[16/9] max-h-[620px] w-full object-cover"
-          />
-        </figure>
-      </div>
-    )}
-
-    <!-- Body + sidebar -->
-    <section class="section-tight">
-      <div class="container-pf grid gap-12 lg:grid-cols-12">
-        <article class="min-w-0 lg:col-span-8">
-          <div
-            class="pf-article prose prose-pf prose-lg max-w-none dark:prose-invert
-                   prose-headings:font-display prose-headings:font-extrabold prose-headings:tracking-tight prose-headings:scroll-mt-28
-                   prose-h2:mt-12 prose-h2:text-3xl prose-h3:text-2xl
-                   prose-a:font-semibold prose-a:underline-offset-4 hover:prose-a:text-brand-700 dark:hover:prose-a:text-brand-300
-                   prose-img:rounded-2xl prose-img:shadow-soft
-                   prose-code:rounded prose-code:bg-ink-100 prose-code:px-1.5 prose-code:py-0.5 prose-code:font-semibold
-                   prose-code:before:content-none prose-code:after:content-none dark:prose-code:bg-ink-800
-                   prose-pre:rounded-2xl prose-pre:shadow-soft
-                   prose-th:text-ink-900 dark:prose-th:text-white
-                   prose-li:marker:text-brand-500"
-            set:html={post.content}
-          />
-
-          {post.tags.length > 0 && (
-            <div class="mt-12 flex flex-wrap items-center gap-2 border-t border-ink-100 pt-8">
-              <span class="mr-2 text-sm font-bold uppercase tracking-wide text-ink-500">Tags</span>
-              {post.tags.map((t) => (
-                <a href={tagPath(t)} class="inline-flex items-center rounded-full bg-ink-50 px-3 py-1.5 text-sm font-semibold text-ink-700 ring-1 ring-ink-200 transition-colors hover:bg-brand-50 hover:text-brand-700 hover:ring-brand-300 dark:bg-ink-900 dark:text-ink-200 dark:ring-ink-700">
-                  #{t}
-                </a>
-              ))}
-            </div>
-          )}
-
-          <div class="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-ink-50 p-5 ring-1 ring-ink-100 dark:bg-ink-900 dark:ring-ink-800">
-            <p class="font-display text-base font-bold text-ink-900">Found this useful? Share it.</p>
-            <ShareButtons url={canonical} title={post.title} />
-          </div>
-        </article>
-
-        <aside class="lg:col-span-4">
-          <div class="space-y-6 lg:sticky lg:top-28">
-            <div class="card p-6">
-              <p class="text-sm font-bold uppercase tracking-wide text-ink-500">Share this article</p>
-              <div class="mt-4"><ShareButtons url={canonical} title={post.title} /></div>
-            </div>
-            <div class="relative overflow-hidden rounded-2xl bg-ink-900 p-7 text-white shadow-soft">
-              <span aria-hidden="true" class="absolute -right-16 -top-16 h-44 w-44 rounded-full bg-brand-500/30 blur-3xl"></span>
-              <i class="fa-solid fa-bullhorn relative text-3xl text-brand-500" aria-hidden="true"></i>
-              <p class="relative mt-4 font-display text-xl font-extrabold leading-snug text-white">Want this working for your business?</p>
-              <p class="relative mt-3 text-sm leading-relaxed text-white/80">
-                PrintFast runs SEO, ads, social and direct mail for home-service contractors. Get a free, no-pressure strategy call.
-              </p>
-              <a href="/contact-us/" class="btn relative mt-6 w-full bg-brand-500 text-white hover:bg-brand-600">
-                Get a free strategy call <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
-              </a>
-              <a href="tel:800-810-4818" class="relative mt-4 flex items-center justify-center gap-2 text-sm font-bold text-white/90 hover:text-white">
-                <i class="fa-solid fa-phone text-brand-500" aria-hidden="true"></i> 800-810-4818
-              </a>
-            </div>
-            <a href={blogHome()} class="inline-flex items-center gap-2 text-sm font-bold text-brand-600 hover:text-brand-700">
-              <i class="fa-solid fa-arrow-left text-xs" aria-hidden="true"></i> All articles
-            </a>
-          </div>
-        </aside>
-      </div>
-    </section>
+    </article>
 
     {related.length > 0 && (
-      <section class="section bg-ink-50/60">
+      <section class="section border-t border-ink-100 bg-ink-50/60 dark:border-ink-800" aria-labelledby="related-title">
         <div class="container-pf">
           <div class="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <p class="eyebrow"><i class="fa-solid fa-bolt text-brand-600" aria-hidden="true"></i> Keep reading</p>
-              <h2 class="heading-md mt-4">Related articles</h2>
+              <p class="eyebrow"><i class="fa-solid fa-bolt" aria-hidden="true"></i> Keep reading</p>
+              <h2 id="related-title" class="mt-4 font-display text-3xl font-extrabold tracking-tight">Related articles</h2>
             </div>
             <a href={blogHome()} class="btn-outline">View all articles</a>
           </div>
@@ -262,6 +329,48 @@ const schema = post
       secondaryCta={{ label: 'More articles', href: blogHome() }}
     />
     </div>
+
+    <script>
+      // Reading progress bar + table-of-contents highlight. Tiny, no deps.
+      const bar = document.querySelector<HTMLElement>('[data-progress]');
+      const article = document.querySelector<HTMLElement>('[data-article]');
+      if (bar && article) {
+        let queued = false;
+        const update = () => {
+          queued = false;
+          const rect = article.getBoundingClientRect();
+          const span = rect.height - window.innerHeight;
+          const p = span > 0 ? Math.min(1, Math.max(0, -rect.top / span)) : 1;
+          bar.style.transform = `scaleX(${p})`;
+        };
+        const onScroll = () => {
+          if (!queued) {
+            queued = true;
+            requestAnimationFrame(update);
+          }
+        };
+        window.addEventListener('scroll', onScroll, { passive: true });
+        window.addEventListener('resize', onScroll, { passive: true });
+        update();
+      }
+
+      const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-toc-link]')];
+      if (links.length && 'IntersectionObserver' in window) {
+        const byId = new Map(links.map((a) => [a.dataset.tocLink ?? '', a]));
+        const headings = [...byId.keys()].map((id) => document.getElementById(id)).filter((h): h is HTMLElement => !!h);
+        const setActive = (id: string) => links.forEach((a) => a.setAttribute('aria-current', String(a.dataset.tocLink === id)));
+        const visible = new Set<string>();
+        const io = new IntersectionObserver(
+          (entries) => {
+            entries.forEach((e) => (e.isIntersecting ? visible.add(e.target.id) : visible.delete(e.target.id)));
+            const first = headings.find((h) => visible.has(h.id));
+            if (first) setActive(first.id);
+          },
+          { rootMargin: '-96px 0px -65% 0px' },
+        );
+        headings.forEach((h) => io.observe(h));
+      }
+    </script>
   </BaseLayout>
 ) : (
   <BaseLayout
@@ -274,6 +383,7 @@ const schema = post
       <div aria-hidden="true" class="absolute inset-0 -z-10 bg-hero-radial"></div>
       <div class="container-pf py-16 sm:py-20">
         <Breadcrumbs items={breadcrumbs} />
+        <h1 class="sr-only">{state === 'not-found' ? 'Article not found' : 'Blog temporarily unavailable'}</h1>
         <div class="mt-10">
           <StatusState kind={state === 'not-found' ? 'not-found' : 'unavailable'} />
         </div>
@@ -294,6 +404,12 @@ const schema = post
 
 <style is:global>
   /* CMS HTML: things Tailwind Typography leaves to us. */
+  .pf-article > :first-child {
+    margin-top: 0;
+  }
+  .pf-article :is(h2, h3, h4)[id] {
+    scroll-margin-top: 7rem;
+  }
   .pf-article iframe,
   .pf-article video,
   .pf-article embed {
@@ -322,6 +438,8 @@ const schema = post
     padding: 1.25em 1.5em 1.25em 1.75em;
     font-style: normal;
     font-weight: 600;
+    font-size: 1.1em;
+    line-height: 1.6;
   }
   .pf-article blockquote p:first-of-type::before,
   .pf-article blockquote p:last-of-type::after {
@@ -354,5 +472,9 @@ const schema = post
   }
   .pf-article pre {
     overflow-x: auto;
+  }
+  .pf-article hr {
+    margin: 3em auto;
+    width: 30%;
   }
 </style>

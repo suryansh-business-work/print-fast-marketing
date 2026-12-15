@@ -1,0 +1,41 @@
+---
+// Round author picture, or their initials on navy when there is no picture.
+import { initials } from '../lib/blog';
+
+export interface Props {
+  name: string;
+  avatar?: string;
+  /** Pixel size of the circle. */
+  size?: number;
+  class?: string;
+  /** Decorative next to a visible name (default); set false to announce the name. */
+  decorative?: boolean;
+}
+
+const { name, avatar, size = 40, class: className, decorative = true } = Astro.props;
+const fontSize = Math.max(10, Math.round(size * 0.36));
+---
+
+{avatar ? (
+  <img
+    src={avatar}
+    alt={decorative ? '' : name}
+    width={size}
+    height={size}
+    loading="lazy"
+    decoding="async"
+    class:list={['shrink-0 rounded-full bg-ink-100 object-cover ring-2 ring-white dark:ring-ink-900', className]}
+    style={`width:${size}px;height:${size}px`}
+  />
+) : (
+  <span
+    class:list={[
+      'grid shrink-0 select-none place-items-center rounded-full bg-gradient-to-br from-ink-800 to-ink-950 font-display font-extrabold text-white ring-2 ring-white dark:from-brand-700 dark:to-brand-900 dark:ring-ink-900',
+      className,
+    ]}
+    style={`width:${size}px;height:${size}px;font-size:${fontSize}px`}
+    aria-hidden={decorative ? 'true' : undefined}
+    role={decorative ? undefined : 'img'}
+    aria-label={decorative ? undefined : name}
+  >{initials(name)}</span>
+)}

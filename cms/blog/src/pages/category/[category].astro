@@ -6,13 +6,15 @@ import { loadListing } from '../../lib/listing';
 import { absolute, blogHome, categoryPath, safeDecode, setCache, slugify, unslugify, withPage } from '../../lib/blog';
 
 const slug = slugify(safeDecode(Astro.params.category ?? ''));
-const data = await loadListing(Astro, { category: slug });
+const data = await loadListing(Astro, { category: slug, withSidebar: true });
 
 const match = data.categories.find((c) => c.slug === slug);
 const name = match?.name ?? unslugify(slug);
+const intro = match?.description?.trim() || `Every PrintFast article filed under ${name}: tips and playbooks for home-service businesses.`;
 
 // Unknown category (the API knows the list and this slug is not on it): real 404.
-if (data.state === 'empty' && data.categories.length > 0 && !match) {
+const unknown = data.state === 'empty' && data.categories.length > 0 && !match;
+if (unknown) {
   Astro.response.status = 404;
   setCache(Astro, 'no-store');
 }
@@ -27,7 +29,7 @@ const breadcrumbs = [
 
 <BaseLayout
   title={`${name} Articles${data.page > 1 ? ` · Page ${data.page}` : ''}`}
-  description={`${name} tips and playbooks for home-service businesses from the PrintFast team.`}
+  description={(match?.description?.trim() || `${name} tips and playbooks for home-service businesses from the PrintFast team.`).slice(0, 300)}
   canonical={absolute(withPage(path, data.page))}
   noindex={data.state !== 'ok'}
   breadcrumbs={breadcrumbs}
@@ -35,19 +37,21 @@ const breadcrumbs = [
     '@context': 'https://schema.org',
     '@type': 'CollectionPage',
     name: `${name} · PrintFast Blog`,
+    description: match?.description || undefined,
     url: absolute(path),
     isPartOf: { '@id': `${absolute(blogHome())}#blog` },
   }}
 >
   <ListingView
     data={data}
-    eyebrow="Category"
+    eyebrow="Topic"
     eyebrowIcon="fa-folder-open"
-    title={name}
-    description={`Every PrintFast article filed under ${name}. ${data.total ? `${data.total} article${data.total === 1 ? '' : 's'} and counting.` : ''}`.trim()}
+    title={unknown ? 'Topic not found' : name}
+    description={unknown ? 'There is no blog topic at this address. Browse the topics below instead.' : intro}
     basePath={path}
     activeCategory={slug}
-    gridTitle={`${name} articles`}
+    gridTitle={`Latest in ${name}`}
     breadcrumbs={breadcrumbs}
+    emptyTitle={unknown ? 'We couldn’t find that topic' : 'No articles in this topic yet'}
   />
 </BaseLayout>

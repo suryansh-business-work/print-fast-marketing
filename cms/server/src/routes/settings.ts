@@ -8,7 +8,7 @@ import { ah, validate } from '../lib/http.js';
 import { encryptSecret } from '../lib/crypto.js';
 import { sendMail } from '../lib/mailer.js';
 import { testEmail } from '../lib/emails.js';
-import { dirUsage } from '../lib/uploads.js';
+import { diskStats, dirUsage } from '../lib/uploads.js';
 import { config } from '../config.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 
@@ -69,16 +69,6 @@ function memory() {
   return { total, free, used: total - free };
 }
 
-async function disk(p: string) {
-  try {
-    const s = await fs.promises.statfs(p);
-    const total = s.blocks * s.bsize;
-    const free = s.bavail * s.bsize;
-    return { path: p, total, free, used: total - free };
-  } catch {
-    return { path: p, total: 0, free: 0, used: 0 };
-  }
-}
 
 settingsRouter.get('/server', ah(async (_req, res) => {
   const cpus = os.cpus();
@@ -95,7 +85,7 @@ settingsRouter.get('/server', ah(async (_req, res) => {
     stats: {
       memory: memory(),
       cpu: { model: cpus[0]?.model?.trim() ?? 'unknown', cores: cpus.length, load },
-      disk: await disk(config.uploadsDir),
+      disk: await diskStats(config.uploadsDir),
       uploads: dirUsage(config.uploadsDir),
       database,
       process: { node: process.version, uptime: Math.round(process.uptime()), rss: mem.rss, heapUsed: mem.heapUsed },

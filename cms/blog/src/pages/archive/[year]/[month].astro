@@ -1,0 +1,55 @@
+---
+// /blog/archive/<year>/<month>/ — posts published in one month (UTC).
+import BaseLayout from '@layouts/BaseLayout.astro';
+import ListingView from '../../../components/ListingView.astro';
+import { loadListing, notFoundListing, parseArchiveMonth, parseArchiveYear } from '../../../lib/listing';
+import { absolute, archivePath, blogHome, monthName, setCache, withPage } from '../../../lib/blog';
+
+const year = parseArchiveYear(Astro.params.year);
+const month = parseArchiveMonth(Astro.params.month);
+
+// /2026/3/ -> /2026/03/ (one canonical URL per month).
+if (year && month && Astro.params.month !== String(month).padStart(2, '0')) {
+  return Astro.redirect(`${archivePath(year, month)}${Astro.url.search}`, 301);
+}
+
+const valid = year !== null && month !== null;
+const data = valid ? await loadListing(Astro, { year, month, withSidebar: true }) : notFoundListing(Astro);
+if (data.state === 'empty') {
+  Astro.response.status = 404;
+  setCache(Astro, 'no-store');
+}
+
+const label = valid ? `${monthName(month)} ${year}` : 'Archive';
+const path = valid ? archivePath(year, month) : archivePath();
+const breadcrumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Blog', href: blogHome() },
+  { name: 'Archive', href: archivePath() },
+  ...(valid ? [{ name: String(year), href: archivePath(year) }, { name: monthName(month), href: path }] : []),
+];
+---
+
+<BaseLayout
+  title={`Articles from ${label}${data.page > 1 ? ` · Page ${data.page}` : ''}`}
+  description={`Every PrintFast blog article published in ${label}.`}
+  canonical={absolute(withPage(path, data.page))}
+  noindex={data.state !== 'ok'}
+  breadcrumbs={breadcrumbs}
+>
+  <ListingView
+    data={data}
+    eyebrow="Archive"
+    eyebrowIcon="fa-calendar-days"
+    title={data.state === 'empty' ? 'Nothing published then' : label}
+    description={data.state === 'empty' ? 'There are no articles for that date. Pick a month from the archive instead.' : `Everything we published in ${label}, newest first.`}
+    basePath={path}
+    gridTitle={`Published in ${label}`}
+    breadcrumbs={breadcrumbs}
+    activeYear={year ?? undefined}
+    activeMonth={month ?? undefined}
+    showCategoryBar={false}
+    emptyTitle="No articles for that date"
+    emptyMessage="Browse the full archive or head back to the latest articles."
+  />
+</BaseLayout>

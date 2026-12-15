@@ -1,0 +1,62 @@
+---
+// /blog/archive/<year>/ — posts published in one year.
+import BaseLayout from '@layouts/BaseLayout.astro';
+import ListingView from '../../../components/ListingView.astro';
+import { loadListing, notFoundListing, parseArchiveYear } from '../../../lib/listing';
+import { absolute, archivePath, blogHome, monthName, setCache, withPage } from '../../../lib/blog';
+
+const year = parseArchiveYear(Astro.params.year);
+const data = year ? await loadListing(Astro, { year, withSidebar: true }) : notFoundListing(Astro);
+if (data.state === 'empty') {
+  Astro.response.status = 404;
+  setCache(Astro, 'no-store');
+}
+
+const label = year ? String(year) : 'Archive';
+const path = year ? archivePath(year) : archivePath();
+const months = (data.sidebar?.archive ?? []).filter((m) => m.year === year).sort((a, b) => a.month - b.month);
+const breadcrumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Blog', href: blogHome() },
+  { name: 'Archive', href: archivePath() },
+  ...(year ? [{ name: label, href: path }] : []),
+];
+---
+
+<BaseLayout
+  title={`Articles from ${label}${data.page > 1 ? ` · Page ${data.page}` : ''}`}
+  description={`Every PrintFast blog article published in ${label}.`}
+  canonical={absolute(withPage(path, data.page))}
+  noindex={data.state !== 'ok'}
+  breadcrumbs={breadcrumbs}
+>
+  <ListingView
+    data={data}
+    eyebrow="Archive"
+    eyebrowIcon="fa-box-archive"
+    title={data.state === 'empty' ? 'Nothing published then' : `Articles from ${label}`}
+    description={data.state === 'empty' ? 'There are no articles for that date. Pick a month from the archive instead.' : `Everything we published in ${label}, newest first.`}
+    basePath={path}
+    gridTitle={`Published in ${label}`}
+    breadcrumbs={breadcrumbs}
+    activeYear={year ?? undefined}
+    showCategoryBar={false}
+    emptyTitle="No articles for that date"
+    emptyMessage="Browse the full archive or head back to the latest articles."
+  >
+    {months.length > 0 && (
+      <nav slot="intro" aria-label={`Months in ${label}`} class="mb-10">
+        <ul class="flex flex-wrap gap-2">
+          {months.map((m) => (
+            <li>
+              <a href={archivePath(m.year, m.month)} class="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-semibold text-ink-700 ring-1 ring-ink-200 transition-colors hover:text-brand-700 hover:ring-brand-300 dark:bg-ink-900 dark:text-ink-200 dark:ring-ink-700">
+                {monthName(m.month)}
+                <span class="rounded-full bg-ink-100 px-2 py-0.5 text-[11px] font-bold text-ink-700 dark:text-ink-200">{m.count}<span class="sr-only"> articles</span></span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    )}
+  </ListingView>
+</BaseLayout>

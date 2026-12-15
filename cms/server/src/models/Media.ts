@@ -1,3 +1,4 @@
+import { kindOfMime } from '../lib/uploads.js';
 import mongoose, { Schema, type InferSchemaType, type HydratedDocument } from 'mongoose';
 
 const schema = new Schema(
@@ -6,6 +7,9 @@ const schema = new Schema(
     originalName: { type: String, default: '' },
     mime: { type: String, required: true },
     size: { type: Number, required: true },
+    kind: { type: String, enum: ['image', 'audio', 'video', 'document'], default: 'image', index: true },
+    /** Virtual folder (MediaFolder). Moving never changes the file's URL. */
+    folder: { type: Schema.Types.ObjectId, ref: 'MediaFolder', default: null, index: true },
     uploadedBy: { type: Schema.Types.ObjectId, ref: 'AdminUser', default: null },
   },
   { timestamps: true },
@@ -23,5 +27,21 @@ export const serializeMedia = (m: MediaDoc) => ({
   originalName: m.originalName,
   mime: m.mime,
   size: m.size,
+  kind: (m.kind as string) || kindOfMime(m.mime),
+  folderId: m.folder ? String(m.folder) : null,
   createdAt: (m as unknown as { createdAt: Date }).createdAt.toISOString(),
 });
+
+// Folders only organise the library; files stay flat in the uploads volume.
+const folderSchema = new Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    parent: { type: Schema.Types.ObjectId, ref: 'MediaFolder', default: null, index: true },
+    createdBy: { type: Schema.Types.ObjectId, ref: 'AdminUser', default: null },
+  },
+  { timestamps: true },
+);
+folderSchema.index({ parent: 1, name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } });
+
+export type MediaFolderDoc = HydratedDocument<InferSchemaType<typeof folderSchema>>;
+export const MediaFolder = mongoose.model('MediaFolder', folderSchema);

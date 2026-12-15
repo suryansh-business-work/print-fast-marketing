@@ -68,7 +68,7 @@ function isActive(href: string) {
     </a>
 
     <!-- Desktop nav -->
-    <nav class="hidden lg:flex items-center gap-1" aria-label="Primary">
+    <nav class="hidden xl:flex items-center gap-1" aria-label="Primary">
       {NAV_LINKS.map((link) => {
         const active = isActive(link.href);
         if (link.children?.length) {
@@ -77,7 +77,7 @@ function isActive(href: string) {
               <button
                 type="button"
                 class:list={[
-                  'inline-flex items-center gap-1.5 rounded-full px-3 xl:px-4 py-2 text-sm font-medium transition-colors',
+                  'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 2xl:px-4 py-2 text-sm font-medium transition-colors',
                   active
                     ? 'bg-brand-50 text-brand-700'
                     : 'text-ink-700 hover:text-brand-700 hover:bg-ink-50',
@@ -139,7 +139,7 @@ function isActive(href: string) {
             target={link.newTab ? '_blank' : undefined}
             rel={link.newTab ? 'noopener noreferrer' : undefined}
             class:list={[
-              'rounded-full px-3 xl:px-4 py-2 text-sm font-medium transition-colors',
+              'whitespace-nowrap rounded-full px-3 2xl:px-4 py-2 text-sm font-medium transition-colors',
               active
                 ? 'bg-brand-50 text-brand-700'
                 : 'text-ink-700 hover:text-brand-700 hover:bg-ink-50',
@@ -152,7 +152,7 @@ function isActive(href: string) {
       })}
     </nav>
 
-    <div class="hidden lg:flex items-center gap-3">
+    <div class="hidden xl:flex items-center gap-3 shrink-0">
       <button
         type="button"
         data-search-open
@@ -161,12 +161,12 @@ function isActive(href: string) {
       >
         <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
       </button>
-      <a href={mainHref('/contact-us/')} class="btn-primary">
+      <a href={mainHref('/contact-us/')} class="btn-primary whitespace-nowrap">
         Get a Quote <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
       </a>
     </div>
 
-    <div class="flex items-center gap-2 lg:hidden">
+    <div class="flex items-center gap-2 xl:hidden">
       <button
         type="button"
         data-search-open
@@ -192,7 +192,7 @@ function isActive(href: string) {
   <!-- Mobile mega menu (accordion) -->
   <div
     id="mobile-menu"
-    class="lg:hidden hidden border-t border-ink-100 bg-white max-h-[calc(100vh-4rem)] overflow-y-auto"
+    class="xl:hidden hidden border-t border-ink-100 bg-white max-h-[calc(100vh-4rem)] lg:max-h-[calc(100vh-6rem)] overflow-y-auto"
     data-menu-panel
   >
     <nav class="container-pf py-4 flex flex-col gap-1" aria-label="Mobile primary">

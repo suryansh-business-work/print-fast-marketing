@@ -1,0 +1,532 @@
+/**
+ * MCP server for the PrintFast CMS (https://print-fast.com/api/cms/mcp).
+ *
+ * Every tool calls the CMS REST API over loopback with the caller's own bearer
+ * token, so validation, sanitising, permissions and the page index behave
+ * exactly as they do in the admin portal.
+ */
+import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
+import net from 'node:net';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { z } from 'zod';
+import { config } from '../config.js';
+import { SECTION_TYPES, SITES } from './pageSchema.js';
+
+const API = `http://127.0.0.1:${config.port}/api/cms`;
+
+class ApiError extends Error {
+  constructor(public status: number, public body: unknown) {
+    super(typeof body === 'object' && body && 'error' in body ? String((body as { error: unknown }).error) : `HTTP ${status}`);
+  }
+}
+
+type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+async function call(token: string, method: string, path: string, body?: unknown | FormData): Promise<Json> {
+  const isForm = body instanceof FormData;
+  const res = await fetch(API + path, {
+    method,
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(body !== undefined && !isForm ? { 'content-type': 'application/json' } : {}),
+    },
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data: unknown = text;
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    /* not JSON */
+  }
+  if (!res.ok) throw new ApiError(res.status, data);
+  return data as Json;
+}
+
+const ok = (data: unknown, note?: string): CallToolResult => ({
+  content: [{ type: 'text', text: (note ? note + '\n\n' : '') + JSON.stringify(data, null, 2) }],
+});
+
+const fail = (err: unknown): CallToolResult => {
+  if (err instanceof ApiError) {
+    const body = err.body as Json;
+    const details = body && typeof body === 'object' && body.details ? `\nField errors: ${JSON.stringify(body.details, null, 2)}` : '';
+    const extra = body && typeof body === 'object' && body.usedBy ? `\nUsed by: ${JSON.stringify(body.usedBy)}` : '';
+    return { isError: true, content: [{ type: 'text', text: `${err.status}: ${err.message}${details}${extra}` }] };
+  }
+  return { isError: true, content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }] };
+};
+
+const qs = (q: Record<string, unknown>) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== null && v !== '') p.set(k, String(v));
+  const s = p.toString();
+  return s ? `?${s}` : '';
+};
+
+const newSectionId = () => `s${crypto.randomBytes(4).toString('hex')}`;
+const withIds = (sections: Json[]) => sections.map((s) => ({ ...s, id: s.id || newSectionId() }));
+
+/** Locked imported sections are big and read-only: show a stub instead of their HTML. */
+function slimPage(page: Json) {
+  return {
+    ...page,
+    sections: (page.sections ?? []).map((s: Json) =>
+      s.type === 'html' && s.locked
+        ? { id: s.id, type: 'html', locked: true, label: s.label, hidden: s.hidden, note: 'Interactive section from the original page (form or widget). It is always served from the live site and cannot be edited; you can move, hide or remove it.' }
+        : s,
+    ),
+  };
+}
+
+/** Fields PUT /pages/:id accepts, taken from a stored page. */
+const pageBody = (p: Json) => ({
+  title: p.title,
+  slug: p.slug,
+  site: p.site,
+  status: p.status,
+  seoTitle: p.seoTitle ?? '',
+  seoDescription: p.seoDescription ?? '',
+  ogImage: p.ogImage ?? '',
+  noindex: !!p.noindex,
+  sections: p.sections ?? [],
+});
+
+const postBody = (p: Json) => ({
+  title: p.title,
+  slug: p.slug,
+  excerpt: p.excerpt ?? '',
+  content: p.content ?? '',
+  coverImage: p.coverImage ?? null,
+  coverImageAlt: p.coverImageAlt ?? '',
+  categories: p.categories ?? [],
+  tags: p.tags ?? [],
+  authorName: p.authorName ?? '',
+  authors: (p.authors ?? []).map((a: Json) => (typeof a === 'object' && a ? { id: a.id } : a)),
+  status: p.status,
+  publishedAt: p.publishedAt ?? null,
+  featured: !!p.featured,
+  seoTitle: p.seoTitle ?? '',
+  seoDescription: p.seoDescription ?? '',
+});
+
+const getPage = async (t: string, id: string) => (await call(t, 'GET', `/pages/${encodeURIComponent(id)}`)).page as Json;
+const putPage = async (t: string, page: Json, changes: Json) =>
+  (await call(t, 'PUT', `/pages/${encodeURIComponent(page.id)}`, { ...pageBody(page), ...changes })).page as Json;
+const getPost = async (t: string, id: string) => (await call(t, 'GET', `/posts/${encodeURIComponent(id)}`)).post as Json;
+
+const siteOrigin = (site: string) => (config.siteOrigins as Record<string, string>)[site] ?? config.publicUrl;
+const pageLinks = (p: Json) => ({
+  liveUrl: `${siteOrigin(p.site)}${p.path ?? '/'}`,
+  previewUrl: `${config.publicUrl}/admin/preview/${p.id}`,
+  editUrl: `${config.publicUrl}/admin/pages/${p.id}`,
+});
+
+// ---------------------------------------------------------------------------
+// Upload from URL, with a guard against reaching the server's own network.
+// ---------------------------------------------------------------------------
+const MAX_DOWNLOAD = 100 * 1024 * 1024;
+
+function isPrivate(ip: string) {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number);
+    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+  }
+  const v = ip.toLowerCase();
+  if (v.startsWith('::ffff:')) return isPrivate(v.slice(7));
+  return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80') || v.startsWith('ff');
+}
+
+async function download(url: string): Promise<{ data: Blob; name: string }> {
+  let current = url;
+  for (let hop = 0; hop < 4; hop++) {
+    const u = new URL(current);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('Use an http(s) link');
+    const addrs = await dns.lookup(u.hostname, { all: true });
+    if (!addrs.length || addrs.some((a) => isPrivate(a.address))) throw new Error('That address is not reachable from the CMS');
+    const res = await fetch(u, { redirect: 'manual', signal: AbortSignal.timeout(60_000) });
+    if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
+      current = new URL(res.headers.get('location')!, u).href;
+      continue;
+    }
+    if (!res.ok || !res.body) throw new Error(`Download failed (${res.status})`);
+    if (Number(res.headers.get('content-length') || 0) > MAX_DOWNLOAD) throw new Error('File is larger than 100 MB');
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      size += chunk.length;
+      if (size > MAX_DOWNLOAD) throw new Error('File is larger than 100 MB');
+      chunks.push(chunk);
+    }
+    const name = decodeURIComponent(u.pathname.split('/').pop() || 'download').slice(0, 150) || 'download';
+    return { data: new Blob(chunks as BlobPart[], { type: res.headers.get('content-type') ?? 'application/octet-stream' }), name };
+  }
+  throw new Error('Too many redirects');
+}
+
+// ---------------------------------------------------------------------------
+// Reference text the model can read before building pages.
+// ---------------------------------------------------------------------------
+const SECTION_GUIDE = `PrintFast page sections. Every section has: id (auto if omitted), type, hidden (bool), background ("white" | "muted" | "navy"), anchor (optional lowercase id for #links).
+Links: a site path like /contact-us/ or a full https:// URL. Images: a /media/... URL from upload_media_from_url / list_media, or a full https:// URL. A button needs both its label and its link.
+
+- hero: eyebrow(60), heading* (160), subheading(400), image, imageAlt, align "left"|"center", primaryLabel+primaryHref, secondaryLabel+secondaryHref
+- richText: heading(160), body* (HTML: p, h2, h3, ul, ol, li, a, strong, em, blockquote, img, table), width "narrow"|"wide"
+- imageText: eyebrow, heading*, body (HTML), image*, imageAlt, imagePosition "left"|"right", ctaLabel+ctaHref
+- cards: eyebrow, heading, intro(400), columns 2|3|4, items* [1-12] of {title*, text(400), image, imageAlt, linkLabel+href}
+- stats: heading, items* [1-6] of {value* (20, e.g. "10k+"), label* (80)}
+- cta: heading*, text(400), primaryLabel+primaryHref, secondaryLabel+secondaryHref
+- faq: heading, intro, items* [1-30] of {question*, answer* (2000)}
+- gallery: heading, columns 2|3|4, items* [1-24] of {src*, alt, caption}
+- video: heading, url* (YouTube or Vimeo link), caption
+- html: label, html (cleaned HTML using the site's Tailwind classes). Only in imported pages; locked html sections are interactive parts of the original page and can't be changed.
+
+Pages: site "main" (print-fast.com) or "shop" (shop.print-fast.com); slug "" is the home page, otherwise like "services/yard-signs". New pages start as drafts: check previewUrl, then publish_page. To change a page that already exists on the website (not built in the CMS), call import_site_page first: it makes an editable copy that replaces the original when published; deleting the copy restores the original.
+Blog posts: content is HTML; categories/tags are names (created on save); authors are author ids or names (up to 5). Recommended cover image: 1600x900 (16:9), at least 1200x630, JPG/WebP under 500 KB.`;
+
+const sectionInput = z
+  .object({ type: z.enum(SECTION_TYPES), id: z.string().max(40).optional() })
+  .passthrough()
+  .describe('A section object. Read the "section_reference" tool for the fields of each type.');
+
+const seoFields = {
+  seoTitle: z.string().max(70).optional(),
+  seoDescription: z.string().max(200).optional(),
+};
+
+// ---------------------------------------------------------------------------
+export function buildMcpServer(token: string) {
+  const server = new McpServer(
+    { name: 'printfast-cms', title: 'PrintFast CMS', version: '1.0.0' },
+    {
+      instructions:
+        'Manage the PrintFast websites (print-fast.com and shop.print-fast.com) and the blog at print-fast.com/blog. Read section_reference before building or editing pages. Changes go live only when a page or post is published; prefer drafts and give the user the previewUrl, and confirm with the user before publishing or deleting.',
+    },
+  );
+
+  const tool = <S extends z.ZodRawShape>(
+    name: string,
+    meta: { title: string; description: string; readOnly?: boolean; destructive?: boolean },
+    shape: S,
+    run: (args: z.objectOutputType<S, z.ZodTypeAny>) => Promise<CallToolResult>,
+  ) =>
+    server.registerTool(
+      name,
+      {
+        title: meta.title,
+        description: meta.description,
+        inputSchema: shape,
+        annotations: { readOnlyHint: !!meta.readOnly, destructiveHint: !!meta.destructive, openWorldHint: false },
+      },
+      (async (args: z.objectOutputType<S, z.ZodTypeAny>) => {
+        try {
+          return await run(args);
+        } catch (err) {
+          return fail(err);
+        }
+      }) as never,
+    );
+
+  const t = token;
+
+  // --- account / overview ----------------------------------------------------
+  tool('whoami', { title: 'Who am I', description: 'The PrintFast admin this connection acts for and what they may change.', readOnly: true }, {}, async () =>
+    ok(await call(t, 'GET', '/auth/me')),
+  );
+  tool('section_reference', { title: 'Section reference', description: 'Fields of every page section type, and how pages, imports and posts work. Read this before creating or editing pages.', readOnly: true }, {}, async () =>
+    ({ content: [{ type: 'text', text: SECTION_GUIDE }] }),
+  );
+
+  // --- pages ---------------------------------------------------------------------
+  tool('list_pages', { title: 'List CMS pages', description: 'Pages managed in the CMS (built or imported).', readOnly: true }, {
+    site: z.enum(SITES).optional(),
+    search: z.string().optional(),
+    status: z.enum(['draft', 'published']).optional(),
+    page: z.number().int().min(1).optional(),
+  }, async (a) => {
+    const data = await call(t, 'GET', `/pages${qs({ ...a, limit: 50 })}`);
+    return ok({ ...data, items: data.items.map((p: Json) => ({ ...p, ...pageLinks(p) })) });
+  });
+
+  tool('list_site_pages', { title: 'List website pages', description: 'Every page on the live website (from its sitemap), with the CMS page that manages it if any. Use import_site_page to edit one that has none.', readOnly: true }, {
+    site: z.enum(SITES).default('main'),
+  }, async (a) => ok(await call(t, 'GET', `/pages/site-pages${qs(a)}`)));
+
+  tool('import_site_page', { title: 'Import a website page', description: 'Make an editable CMS copy of an existing website page, section by section. It replaces the original once published.', }, {
+    site: z.enum(SITES).default('main'),
+    path: z.string().describe('Page path, e.g. "/who-we-are/" or "/" for home'),
+  }, async (a) => {
+    const data = await call(t, 'POST', '/pages/import', a);
+    return ok({ ...slimPage(data.page), ...pageLinks(data.page) }, data.existing ? 'This page was already imported; returning the existing copy.' : 'Imported as a draft.');
+  });
+
+  tool('get_page', { title: 'Get a page', description: 'A CMS page with all its sections.', readOnly: true }, { id: z.string() }, async (a) => {
+    const page = await getPage(t, a.id);
+    return ok({ ...slimPage(page), ...pageLinks(page) });
+  });
+
+  tool('create_page', { title: 'Create a page', description: 'Create a new page from sections. Starts as a draft unless status is "published".' }, {
+    title: z.string().max(160),
+    slug: z.string().describe('URL path without slashes at the ends, e.g. "services/yard-signs". "" is the home page.'),
+    site: z.enum(SITES).default('main'),
+    status: z.enum(['draft', 'published']).default('draft'),
+    ...seoFields,
+    ogImage: z.string().optional(),
+    noindex: z.boolean().optional(),
+    sections: z.array(sectionInput).max(80).default([]),
+  }, async (a) => {
+    const page = (await call(t, 'POST', '/pages', { ...a, sections: withIds(a.sections as Json[]) })).page;
+    return ok({ ...slimPage(page), ...pageLinks(page) }, `Created${page.status === 'draft' ? ' as a draft' : ' and published'}.`);
+  });
+
+  tool('update_page', { title: 'Update a page', description: 'Change page settings and/or replace the whole section list. Fields left out keep their value. For one section, prefer update_section.' }, {
+    id: z.string(),
+    title: z.string().max(160).optional(),
+    slug: z.string().optional(),
+    site: z.enum(SITES).optional(),
+    status: z.enum(['draft', 'published']).optional(),
+    ...seoFields,
+    ogImage: z.string().optional(),
+    noindex: z.boolean().optional(),
+    sections: z.array(sectionInput).max(80).optional(),
+  }, async ({ id, ...changes }) => {
+    const page = await getPage(t, id);
+    if (changes.sections) changes.sections = withIds(changes.sections as Json[]) as typeof changes.sections;
+    const saved = await putPage(t, page, Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)));
+    return ok({ ...slimPage(saved), ...pageLinks(saved) }, 'Saved.');
+  });
+
+  tool('add_section', { title: 'Add a section', description: 'Add one section to a page, at a position (0 = top; default end).' }, {
+    pageId: z.string(),
+    section: sectionInput,
+    position: z.number().int().min(0).optional(),
+  }, async (a) => {
+    const page = await getPage(t, a.pageId);
+    const sections = [...page.sections];
+    const section = { ...(a.section as Json), id: (a.section as Json).id || newSectionId() };
+    sections.splice(a.position ?? sections.length, 0, section);
+    const saved = await putPage(t, page, { sections });
+    return ok({ sectionId: section.id, sections: slimPage(saved).sections.map((s: Json) => ({ id: s.id, type: s.type })), ...pageLinks(saved) }, 'Section added.');
+  });
+
+  tool('update_section', { title: 'Update a section', description: 'Change fields of one section; fields left out keep their value. Arrays (items) are replaced whole.' }, {
+    pageId: z.string(),
+    sectionId: z.string(),
+    changes: z.record(z.any()).describe('Fields to set, e.g. {"heading": "New heading"}'),
+  }, async (a) => {
+    const page = await getPage(t, a.pageId);
+    const i = page.sections.findIndex((s: Json) => s.id === a.sectionId);
+    if (i < 0) throw new Error(`No section ${a.sectionId} on this page`);
+    if (page.sections[i].locked) throw new Error('This section is interactive and comes from the live page; it cannot be edited (you can hide, move or remove it).');
+    const sections = [...page.sections];
+    sections[i] = { ...sections[i], ...a.changes, id: a.sectionId, type: sections[i].type };
+    const saved = await putPage(t, page, { sections });
+    return ok(slimPage(saved).sections[i], 'Section saved.');
+  });
+
+  tool('set_section_hidden', { title: 'Hide or show a section', description: 'Hide a section without deleting it, or show it again.' }, {
+    pageId: z.string(),
+    sectionId: z.string(),
+    hidden: z.boolean(),
+  }, async (a) => {
+    const page = await getPage(t, a.pageId);
+    const sections = page.sections.map((s: Json) => (s.id === a.sectionId ? { ...s, hidden: a.hidden } : s));
+    if (!page.sections.some((s: Json) => s.id === a.sectionId)) throw new Error(`No section ${a.sectionId} on this page`);
+    await putPage(t, page, { sections });
+    return ok({ sectionId: a.sectionId, hidden: a.hidden });
+  });
+
+  tool('move_section', { title: 'Move a section', description: 'Move a section to a new position (0 = top).' }, {
+    pageId: z.string(),
+    sectionId: z.string(),
+    position: z.number().int().min(0),
+  }, async (a) => {
+    const page = await getPage(t, a.pageId);
+    const sections = [...page.sections];
+    const i = sections.findIndex((s: Json) => s.id === a.sectionId);
+    if (i < 0) throw new Error(`No section ${a.sectionId} on this page`);
+    const [moved] = sections.splice(i, 1);
+    sections.splice(Math.min(a.position, sections.length), 0, moved);
+    const saved = await putPage(t, page, { sections });
+    return ok(saved.sections.map((s: Json) => ({ id: s.id, type: s.type })));
+  });
+
+  tool('remove_section', { title: 'Remove a section', description: 'Delete one section from a page.', destructive: true }, {
+    pageId: z.string(),
+    sectionId: z.string(),
+  }, async (a) => {
+    const page = await getPage(t, a.pageId);
+    const sections = page.sections.filter((s: Json) => s.id !== a.sectionId);
+    if (sections.length === page.sections.length) throw new Error(`No section ${a.sectionId} on this page`);
+    const saved = await putPage(t, page, { sections });
+    return ok(saved.sections.map((s: Json) => ({ id: s.id, type: s.type })), 'Section removed.');
+  });
+
+  tool('publish_page', { title: 'Publish or unpublish a page', description: 'Publish a page so it is live on the website, or set it back to draft. Confirm with the user first.' }, {
+    id: z.string(),
+    publish: z.boolean().default(true),
+  }, async (a) => {
+    const page = await getPage(t, a.id);
+    const saved = await putPage(t, page, { status: a.publish ? 'published' : 'draft' });
+    return ok({ id: saved.id, status: saved.status, ...pageLinks(saved) });
+  });
+
+  tool('duplicate_page', { title: 'Duplicate a page', description: 'Copy a page as a new draft.' }, { id: z.string() }, async (a) => {
+    const page = (await call(t, 'POST', `/pages/${encodeURIComponent(a.id)}/duplicate`)).page;
+    return ok({ ...slimPage(page), ...pageLinks(page) });
+  });
+
+  tool('delete_page', { title: 'Delete a page', description: 'Delete a CMS page. For an imported page the original website page comes back. Confirm with the user first.', destructive: true }, { id: z.string() }, async (a) =>
+    ok(await call(t, 'DELETE', `/pages/${encodeURIComponent(a.id)}`)),
+  );
+
+  // --- blog posts ----------------------------------------------------------------
+  tool('list_posts', { title: 'List blog posts', description: 'Blog posts, newest first.', readOnly: true }, {
+    search: z.string().optional().describe('Matches title, slug, excerpt and tags'),
+    status: z.enum(['draft', 'published']).optional(),
+    category: z.string().optional(),
+    page: z.number().int().min(1).optional(),
+  }, async (a) => {
+    const data = await call(t, 'GET', `/posts${qs({ ...a, limit: 50 })}`);
+    return ok(data);
+  });
+
+  tool('get_post', { title: 'Get a blog post', description: 'A blog post with its full HTML content.', readOnly: true }, { id: z.string() }, async (a) => ok(await getPost(t, a.id)));
+
+  tool('blog_meta', { title: 'Blog categories, tags and authors', description: 'Names in use, to keep new posts consistent.', readOnly: true }, {}, async () => ok(await call(t, 'GET', '/posts/meta')));
+
+  const postFields = {
+    excerpt: z.string().max(300).optional(),
+    content: z.string().optional().describe('HTML: p, h2, h3, ul, ol, li, a, strong, em, blockquote, img, table, figure'),
+    coverImage: z.string().nullable().optional().describe('/media/... or https:// image. Best 1600x900.'),
+    coverImageAlt: z.string().max(200).optional(),
+    categories: z.array(z.string()).max(10).optional(),
+    tags: z.array(z.string()).max(30).optional(),
+    authors: z.array(z.string()).max(5).optional().describe('Author ids or names'),
+    featured: z.boolean().optional(),
+    publishedAt: z.string().optional().describe('ISO date; in the future schedules the post'),
+    ...seoFields,
+  };
+
+  tool('create_post', { title: 'Create a blog post', description: 'Write a new blog post. Starts as a draft unless status is "published".' }, {
+    title: z.string().max(160),
+    slug: z.string().optional(),
+    status: z.enum(['draft', 'published']).default('draft'),
+    ...postFields,
+  }, async (a) => {
+    const post = (await call(t, 'POST', '/posts', a)).post;
+    return ok({ ...post, editUrl: `${config.publicUrl}/admin/posts/${post.id}`, url: `${config.publicUrl}/blog/${post.slug}/` }, 'Created.');
+  });
+
+  tool('update_post', { title: 'Update a blog post', description: 'Change a blog post; fields left out keep their value.' }, {
+    id: z.string(),
+    title: z.string().max(160).optional(),
+    slug: z.string().optional(),
+    status: z.enum(['draft', 'published']).optional(),
+    ...postFields,
+  }, async ({ id, ...changes }) => {
+    const post = await getPost(t, id);
+    const body = { ...postBody(post), ...Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)) };
+    const saved = (await call(t, 'PUT', `/posts/${encodeURIComponent(id)}`, body)).post;
+    return ok({ id: saved.id, slug: saved.slug, status: saved.status, url: `${config.publicUrl}/blog/${saved.slug}/` }, 'Saved.');
+  });
+
+  tool('publish_post', { title: 'Publish or unpublish a post', description: 'Publish a blog post, or set it back to draft. Confirm with the user first.' }, {
+    id: z.string(),
+    publish: z.boolean().default(true),
+  }, async (a) => {
+    const post = await getPost(t, a.id);
+    const saved = (await call(t, 'PUT', `/posts/${encodeURIComponent(a.id)}`, { ...postBody(post), status: a.publish ? 'published' : 'draft' })).post;
+    return ok({ id: saved.id, status: saved.status, url: `${config.publicUrl}/blog/${saved.slug}/` });
+  });
+
+  tool('delete_post', { title: 'Delete a blog post', description: 'Delete a blog post. Confirm with the user first.', destructive: true }, { id: z.string() }, async (a) =>
+    ok(await call(t, 'DELETE', `/posts/${encodeURIComponent(a.id)}`)),
+  );
+
+  // --- categories & tags -----------------------------------------------------------
+  const kind = z.enum(['category', 'tag']);
+  tool('list_terms', { title: 'List categories or tags', description: 'Blog categories or tags with post counts.', readOnly: true }, { kind }, async (a) =>
+    ok(await call(t, 'GET', `/taxonomies/${a.kind}`)),
+  );
+  tool('create_term', { title: 'Create a category or tag', description: 'Add a blog category or tag.' }, {
+    kind,
+    name: z.string().max(60),
+    slug: z.string().optional(),
+    description: z.string().max(300).optional(),
+  }, async ({ kind: k, ...body }) => ok(await call(t, 'POST', `/taxonomies/${k}`, body)));
+  tool('update_term', { title: 'Rename or describe a category or tag', description: 'Renaming updates every post that uses it.' }, {
+    kind,
+    id: z.string(),
+    name: z.string().max(60),
+    slug: z.string().optional(),
+    description: z.string().max(300).optional(),
+  }, async ({ kind: k, id, ...body }) => ok(await call(t, 'PUT', `/taxonomies/${k}/${encodeURIComponent(id)}`, body)));
+  tool('delete_term', { title: 'Delete a category or tag', description: 'Removes it from every post. Confirm with the user first.', destructive: true }, { kind, id: z.string() }, async (a) =>
+    ok(await call(t, 'DELETE', `/taxonomies/${a.kind}/${encodeURIComponent(a.id)}`)),
+  );
+
+  // --- authors -------------------------------------------------------------------
+  const authorFields = {
+    role: z.string().max(120).optional(),
+    bio: z.string().max(1000).optional(),
+    avatar: z.string().optional(),
+    email: z.string().optional(),
+    website: z.string().optional(),
+    social: z.object({ linkedin: z.string(), twitter: z.string(), facebook: z.string(), instagram: z.string() }).partial().optional(),
+  };
+  tool('list_authors', { title: 'List authors', description: 'Blog authors with post counts.', readOnly: true }, {}, async () => ok(await call(t, 'GET', '/authors')));
+  tool('create_author', { title: 'Create an author', description: 'Add a blog author profile.' }, { name: z.string().max(120), slug: z.string().optional(), ...authorFields }, async (a) =>
+    ok(await call(t, 'POST', '/authors', a)),
+  );
+  tool('update_author', { title: 'Update an author', description: 'Change an author profile; fields left out keep their value.' }, { id: z.string(), name: z.string().max(120).optional(), slug: z.string().optional(), ...authorFields }, async ({ id, ...changes }) => {
+    const current = (await call(t, 'GET', `/authors/${encodeURIComponent(id)}`)).author as Json;
+    const { name, slug, role, bio, avatar, email, website, social } = current;
+    const body = { name, slug, role, bio, avatar, email, website, social, ...Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined)) };
+    return ok(await call(t, 'PUT', `/authors/${encodeURIComponent(id)}`, body));
+  });
+  tool('delete_author', { title: 'Delete an author', description: 'Delete an author and remove them from their posts. Confirm with the user first.', destructive: true }, { id: z.string() }, async (a) =>
+    ok(await call(t, 'DELETE', `/authors/${encodeURIComponent(a.id)}`)),
+  );
+
+  // --- media ---------------------------------------------------------------------
+  tool('list_media', { title: 'List media', description: 'Files in the media library (images, audio, video, PDFs). Use their url in pages and posts.', readOnly: true }, {
+    folder: z.string().optional().describe('Folder id; omit for the top level'),
+    search: z.string().optional(),
+    kind: z.enum(['image', 'audio', 'video', 'pdf']).optional(),
+    page: z.number().int().min(1).optional(),
+  }, async (a) => ok(await call(t, 'GET', `/media${qs({ ...a, limit: 60 })}`)));
+
+  tool('upload_media_from_url', { title: 'Upload media from a link', description: 'Download a public image, audio, video or PDF file into the media library and get its /media/... URL.' }, {
+    url: z.string().url(),
+    filename: z.string().max(150).optional(),
+    folder: z.string().optional().describe('Folder id'),
+  }, async (a) => {
+    const { data, name } = await download(a.url);
+    const form = new FormData();
+    form.append('file', data, a.filename || name);
+    const res = await call(t, 'POST', `/media${qs({ folder: a.folder })}`, form);
+    const file = res.file as Json;
+    return ok({ ...file, absoluteUrl: file?.url?.startsWith('/') ? config.publicUrl + file.url : file?.url });
+  });
+
+  tool('media_storage', { title: 'Storage use', description: 'Disk and media library usage.', readOnly: true }, {}, async () => ok(await call(t, 'GET', '/media/storage')));
+
+  // --- form submissions (read only) ------------------------------------------------
+  tool('list_submissions', { title: 'List form submissions', description: 'Website form submissions, newest first.', readOnly: true }, {
+    form: z.string().optional(),
+    status: z.enum(['new', 'read', 'archived', 'all']).optional(),
+    search: z.string().optional(),
+    from: z.string().optional().describe('YYYY-MM-DD'),
+    to: z.string().optional().describe('YYYY-MM-DD'),
+    page: z.number().int().min(1).optional(),
+  }, async (a) => ok(await call(t, 'GET', `/submissions${qs({ ...a, limit: 50 })}`)));
+
+  tool('get_submission', { title: 'Get a form submission', description: 'One form submission with all its fields.', readOnly: true }, { id: z.string() }, async (a) =>
+    ok(await call(t, 'GET', `/submissions/${encodeURIComponent(a.id)}`)),
+  );
+
+  return server;
+}

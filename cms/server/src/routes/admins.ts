@@ -13,6 +13,7 @@ adminsRouter.use(requireAuth, requirePermission('admins'));
 
 const LABELS: Record<string, string> = {
   blogs: 'Blog management',
+  pages: 'Website pages',
   forms: 'Form submissions',
   settings: 'Settings',
   admins: 'Admin users',

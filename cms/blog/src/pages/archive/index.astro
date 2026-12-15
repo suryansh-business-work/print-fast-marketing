@@ -1,0 +1,115 @@
+---
+// /blog/archive/ — every month with published posts, grouped by year.
+import BaseLayout from '@layouts/BaseLayout.astro';
+import CTA from '@components/CTA.astro';
+import Breadcrumbs from '../../components/Breadcrumbs.astro';
+import StatusState from '../../components/StatusState.astro';
+import { getArchive, type ArchiveMonth } from '../../lib/cms';
+import { absolute, archivePath, blogHome, monthName, plural, setCache } from '../../lib/blog';
+
+let months: ArchiveMonth[] = [];
+let state: 'ok' | 'empty' | 'unavailable' = 'ok';
+try {
+  months = await getArchive();
+  if (!months.length) state = 'empty';
+  setCache(Astro, 'public');
+} catch (err) {
+  console.error('[blog] archive failed:', err instanceof Error ? err.message : err);
+  state = 'unavailable';
+  Astro.response.status = 503;
+  setCache(Astro, 'no-store');
+}
+
+const years = [...new Set(months.map((m) => m.year))].sort((a, b) => b - a).map((year) => {
+  const counts = new Map(months.filter((m) => m.year === year).map((m) => [m.month, m.count]));
+  return { year, total: [...counts.values()].reduce((a, b) => a + b, 0), counts };
+});
+const total = months.reduce((n, m) => n + m.count, 0);
+const breadcrumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Blog', href: blogHome() },
+  { name: 'Archive', href: archivePath() },
+];
+---
+
+<BaseLayout
+  title="Blog Archive"
+  description="Every PrintFast blog article by month and year: marketing ideas for home-service businesses since day one."
+  canonical={absolute(archivePath())}
+  noindex={state !== 'ok'}
+  breadcrumbs={breadcrumbs}
+  schema={{
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: 'Archive · PrintFast Blog',
+    url: absolute(archivePath()),
+    isPartOf: { '@id': `${absolute(blogHome())}#blog` },
+  }}
+>
+  <section class="relative overflow-hidden border-b border-ink-100 dark:border-ink-800">
+    <div aria-hidden="true" class="absolute inset-0 -z-10 bg-hero-radial"></div>
+    <div aria-hidden="true" class="absolute inset-0 -z-10 bg-grid-light bg-grid-32 opacity-40 [mask-image:radial-gradient(ellipse_at_top,black,transparent_70%)]"></div>
+    <div class="container-pf pb-12 pt-8 lg:pb-16 lg:pt-12">
+      <Breadcrumbs items={breadcrumbs} />
+      <div class="mt-8 max-w-3xl">
+        <p class="eyebrow"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> Archive</p>
+        <h1 class="mt-4 font-display text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl">Every article, <span class="gradient-text">month by month.</span></h1>
+        <p class="lead mt-5">Browse the full back catalogue of the PrintFast blog by year and month.</p>
+        {state === 'ok' && <p class="mt-5 text-sm font-semibold text-ink-500">{plural(total, 'article')} across {plural(years.length, 'year')}</p>}
+      </div>
+    </div>
+  </section>
+
+  <section class="section-tight bg-ink-50/60 lg:py-16">
+    <div class="container-pf">
+      {state === 'unavailable' && <StatusState kind="unavailable" />}
+      {state === 'empty' && <StatusState kind="empty" title="Nothing in the archive yet" message="The first articles are on the way." />}
+      {state === 'ok' && (
+        <div class="grid gap-6 lg:grid-cols-2">
+          {years.map((y) => (
+            <section class="rounded-2xl bg-white p-6 ring-1 ring-ink-100 dark:bg-ink-900 dark:ring-ink-800 sm:p-8" aria-labelledby={`y-${y.year}`}>
+              <div class="flex items-baseline justify-between gap-4">
+                <h2 id={`y-${y.year}`} class="font-display text-3xl font-extrabold tracking-tight">
+                  <a href={archivePath(y.year)} class="hover:text-brand-600">{y.year}</a>
+                </h2>
+                <p class="text-sm font-semibold text-ink-500">{plural(y.total, 'article')}</p>
+              </div>
+              <ul class="mt-6 grid grid-cols-3 gap-2 sm:grid-cols-4">
+                {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => {
+                  const count = y.counts.get(m) ?? 0;
+                  return (
+                    <li>
+                      {count > 0 ? (
+                        <a href={archivePath(y.year, m)} class="flex flex-col rounded-xl bg-ink-50 px-3 py-2.5 ring-1 ring-ink-100 transition-colors hover:bg-brand-50 hover:ring-brand-200 dark:bg-ink-800 dark:ring-ink-700">
+                          <span class="text-sm font-bold text-ink-900">{monthName(m).slice(0, 3)}<span class="sr-only">{monthName(m).slice(3)} {y.year}</span></span>
+                          <span class="text-xs text-ink-600">{plural(count, 'post')}</span>
+                        </a>
+                      ) : (
+                        <span class="flex flex-col rounded-xl px-3 py-2.5 border border-dashed border-ink-200 text-ink-400 dark:text-ink-500" aria-hidden="true">
+                          <span class="text-sm font-semibold">{monthName(m).slice(0, 3)}</span>
+                          <span class="text-xs">0</span>
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </div>
+  </section>
+
+  <div class="[&_h2]:text-white">
+    <CTA
+      variant="navy"
+      eyebrow="Ready to grow?"
+      title="Turn these ideas into"
+      highlight="booked jobs."
+      description="Our team builds and runs the SEO, ads, social and direct mail programs we write about. Get a free strategy call."
+      primaryCta={{ label: 'Get a free strategy call', href: '/contact-us/' }}
+      secondaryCta={{ label: 'Browse the blog', href: blogHome() }}
+    />
+  </div>
+</BaseLayout>

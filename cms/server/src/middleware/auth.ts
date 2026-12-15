@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { AdminUser, effectivePermissions, type AdminUserDoc, type Permission } from '../models/AdminUser.js';
 import { HttpError } from '../lib/http.js';
 import { readSession, SESSION_COOKIE } from '../lib/session.js';
+import { resolveToken } from '../lib/oauth.js';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -14,6 +15,14 @@ declare global {
 
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   try {
+    // MCP / API clients: OAuth access token or personal API token (lib/oauth.ts).
+    const bearer = /^Bearer\s+(\S+)$/i.exec(req.get('authorization') ?? '')?.[1];
+    if (bearer) {
+      const found = await resolveToken(bearer);
+      if (!found) throw new HttpError(401, 'Invalid or expired token');
+      req.admin = found.user;
+      return next();
+    }
     const session = readSession(req.cookies?.[SESSION_COOKIE]);
     if (!session) throw new HttpError(401, 'Please sign in');
     const user = await AdminUser.findById(session.sub);

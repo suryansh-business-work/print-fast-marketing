@@ -1,15 +1,38 @@
 ---
-// /blog/ — every published post, newest first, with search and pagination.
+// /blog/ — hero with search, featured posts, topic pills, the latest articles
+// (paginated) and a sidebar with topics, tags, authors and the archive.
 import BaseLayout from '@layouts/BaseLayout.astro';
 import ListingView from '../components/ListingView.astro';
+import PostCard from '../components/PostCard.astro';
+import SearchForm from '../components/SearchForm.astro';
 import { loadListing } from '../lib/listing';
-import { BLOG_DESCRIPTION, BLOG_TITLE, absolute, absoluteImage, blogHome, postPath, withPage } from '../lib/blog';
+import {
+  BLOG_DESCRIPTION,
+  BLOG_TITLE,
+  absolute,
+  absoluteImage,
+  authorPath,
+  blogHome,
+  categoryPath,
+  plural,
+  postAuthors,
+  postPath,
+  searchPath,
+  withPage,
+} from '../lib/blog';
 
-const search = (Astro.url.searchParams.get('search') ?? '').trim().slice(0, 120) || undefined;
-const data = await loadListing(Astro, { search, withFeatured: true });
+// The old ?search= URLs now live at /blog/search/?q=.
+const legacySearch = (Astro.url.searchParams.get('search') ?? '').trim().slice(0, 100);
+if (legacySearch) return Astro.redirect(searchPath(legacySearch), 301);
+
+const LEAD_COUNT = 4;
+const data = await loadListing(Astro, { leadCount: LEAD_COUNT, withSidebar: true });
+const [leadPost, ...secondary] = data.lead;
+const hasFeatured = data.lead.some((p) => p.featured);
+const topTopics = data.categories.slice(0, 5);
 
 const canonicalPath = withPage(blogHome(), data.page);
-const listed = [data.featured, ...data.posts].filter((p) => p !== null);
+const listed = [...data.lead, ...data.posts];
 const schema = {
   '@context': 'https://schema.org',
   '@type': 'Blog',
@@ -24,36 +47,77 @@ const schema = {
     url: absolute(postPath(p.slug)),
     image: absoluteImage(p.coverImage),
     datePublished: p.publishedAt ?? p.createdAt,
-    author: { '@type': 'Person', name: p.authorName || 'PrintFast' },
+    author: postAuthors(p).map((a) => ({ '@type': 'Person', name: a.name, url: a.slug ? absolute(authorPath(a.slug)) : undefined })),
   })),
 };
+const breadcrumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Blog', href: blogHome() },
+];
 ---
 
 <BaseLayout
   title={data.page > 1 ? `Blog · Page ${data.page}` : 'Blog: Marketing Ideas for Home-Service Businesses'}
   description={BLOG_DESCRIPTION}
   canonical={absolute(canonicalPath)}
-  noindex={Boolean(search) || data.state !== 'ok'}
+  noindex={data.state !== 'ok'}
   keywords={['home service marketing blog', 'HVAC marketing', 'plumbing marketing', 'contractor SEO', 'Google Ads for contractors', 'PrintFast blog']}
-  breadcrumbs={[
-    { name: 'Home', href: '/' },
-    { name: 'Blog', href: blogHome() },
-  ]}
+  breadcrumbs={breadcrumbs}
   schema={schema}
 >
   <link slot="head" rel="alternate" type="application/rss+xml" title={BLOG_TITLE} href={absolute('/blog/rss.xml')} />
   <ListingView
     data={data}
-    eyebrow="PrintFast Blog"
-    title="Marketing ideas that"
-    highlight="book more jobs."
-    description="Practical playbooks for HVAC, plumbing, roofing and electrical contractors: SEO, Google Ads, social media, direct mail and websites, written by the team that runs them every day."
     basePath={blogHome()}
-    search={search}
-    gridTitle={search ? 'Search results' : 'Latest articles'}
-    breadcrumbs={[
-      { name: 'Home', href: '/' },
-      { name: 'Blog', href: blogHome() },
-    ]}
-  />
+    breadcrumbs={breadcrumbs}
+    gridTitle={data.page > 1 ? 'More articles' : 'Latest articles'}
+    allActive
+  >
+    <div slot="hero" class="mx-auto max-w-3xl text-center">
+      <p class="eyebrow"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i> The PrintFast Blog</p>
+      <h1 class="mt-5 font-display text-4xl font-extrabold leading-[1.06] tracking-tight sm:text-5xl lg:text-6xl">
+        Marketing ideas that <span class="gradient-text">book more jobs.</span>
+      </h1>
+      <p class="lead mx-auto mt-5 max-w-2xl">
+        Practical playbooks for HVAC, plumbing, roofing and electrical contractors: SEO, Google Ads, social media, direct mail and websites, written by the team that runs them every day.
+      </p>
+      <SearchForm id="hero-search" class="mx-auto mt-8 max-w-2xl text-left" />
+      {topTopics.length > 0 && (
+        <p class="mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-2 text-sm text-ink-600">
+          <span class="font-semibold">Popular:</span>
+          {topTopics.map((c) => (
+            <a href={categoryPath(c.slug)} class="rounded-full bg-white/80 px-3 py-1 font-semibold text-ink-700 ring-1 ring-ink-200 transition-colors hover:text-brand-700 hover:ring-brand-300 dark:bg-ink-900 dark:text-ink-200 dark:ring-ink-700">{c.name}</a>
+          ))}
+        </p>
+      )}
+      {data.state === 'ok' && data.page > 1 && <p class="mt-5 text-sm font-semibold text-ink-500">{plural(data.total, 'article')} · Page {data.page} of {data.totalPages}</p>}
+    </div>
+
+    {leadPost && (
+      <section slot="feature" class="bg-white py-12 dark:bg-ink-950 sm:py-14" aria-labelledby="featured-title">
+        <div class="container-pf">
+          <div class="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p class="text-xs font-extrabold uppercase tracking-[0.18em] text-brand-700 dark:text-brand-300">
+                <i class="fa-solid fa-star mr-1" aria-hidden="true"></i> {hasFeatured ? 'Featured' : 'Just published'}
+              </p>
+              <h2 id="featured-title" class="mt-2 font-display text-2xl font-extrabold tracking-tight sm:text-3xl">
+                {hasFeatured ? 'Editor’s picks' : 'Fresh off the press'}
+              </h2>
+            </div>
+          </div>
+          <div class:list={['mt-8 grid gap-6', secondary.length > 0 && 'lg:grid-cols-12 lg:gap-8']}>
+            <div class:list={[secondary.length > 0 && 'lg:col-span-7']}>
+              <PostCard post={leadPost} variant="lead" eager />
+            </div>
+            {secondary.length > 0 && (
+              <div class="flex flex-col gap-4 lg:col-span-5">
+                {secondary.map((p) => <PostCard post={p} variant="compact" showExcerpt eager />)}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+    )}
+  </ListingView>
 </BaseLayout>

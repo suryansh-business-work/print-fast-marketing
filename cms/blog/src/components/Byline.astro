@@ -1,0 +1,38 @@
+---
+// Stacked author avatars + "By A, B and C". Links to author pages when `linked`.
+import AuthorAvatar from './AuthorAvatar.astro';
+import { authorPath, type DisplayAuthor } from '../lib/blog';
+
+export interface Props {
+  authors: DisplayAuthor[];
+  size?: number;
+  linked?: boolean;
+  /** Text before the names. */
+  prefix?: string;
+  class?: string;
+  nameClass?: string;
+}
+
+const { authors, size = 28, linked = false, prefix = '', class: className, nameClass = 'font-semibold text-ink-800 dark:text-ink-100' } = Astro.props;
+const shown = authors.slice(0, 4);
+const extra = authors.length - shown.length;
+const link = 'relative z-10 underline-offset-4 hover:text-brand-600 hover:underline dark:hover:text-brand-400';
+---
+
+<div class:list={['flex min-w-0 items-center gap-2.5', className]}>
+  <span class="flex shrink-0 -space-x-2" aria-hidden="true">
+    {shown.map((a) => <AuthorAvatar name={a.name} avatar={a.avatar} size={size} />)}
+    {extra > 0 && (
+      <span class="grid place-items-center rounded-full bg-ink-100 text-[10px] font-bold text-ink-700 ring-2 ring-white dark:bg-ink-800 dark:text-ink-200 dark:ring-ink-900" style={`width:${size}px;height:${size}px`}>+{extra}</span>
+    )}
+  </span>
+  <span class:list={['min-w-0', nameClass]}>
+    {prefix && <span class="font-normal text-ink-500 dark:text-ink-400">{prefix} </span>}
+    {authors.map((a, i) => (
+      <>
+        {i > 0 && (i === authors.length - 1 ? ' and ' : ', ')}
+        {linked && a.slug ? <a href={authorPath(a.slug)} class={link}>{a.name}</a> : <span>{a.name}</span>}
+      </>
+    ))}
+  </span>
+</div>

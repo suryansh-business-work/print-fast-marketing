@@ -1,0 +1,134 @@
+---
+// /blog/author/<slug>/ — an author's profile and their posts.
+import BaseLayout from '@layouts/BaseLayout.astro';
+import ListingView from '../../components/ListingView.astro';
+import AuthorAvatar from '../../components/AuthorAvatar.astro';
+import SocialLinks from '../../components/SocialLinks.astro';
+import Breadcrumbs from '../../components/Breadcrumbs.astro';
+import StatusState from '../../components/StatusState.astro';
+import { getAuthor, isNotFound, type AuthorWithCount } from '../../lib/cms';
+import { loadListing } from '../../lib/listing';
+import {
+  absolute,
+  absoluteImage,
+  authorPath,
+  authorsPath,
+  blogHome,
+  plural,
+  safeDecode,
+  setCache,
+  slugify,
+  socialLinks,
+  withPage,
+} from '../../lib/blog';
+
+const slug = slugify(safeDecode(Astro.params.author ?? ''));
+
+let author: AuthorWithCount | null = null;
+let authorState: 'ok' | 'not-found' | 'unavailable' = 'ok';
+const [authorResult, data] = await Promise.all([
+  getAuthor(slug).then(
+    (a) => ({ ok: true as const, a }),
+    (err: unknown) => ({ ok: false as const, err }),
+  ),
+  loadListing(Astro, { author: slug, withSidebar: true }),
+]);
+if (authorResult.ok) author = authorResult.a;
+else {
+  authorState = isNotFound(authorResult.err) ? 'not-found' : 'unavailable';
+  if (authorState === 'unavailable') console.error('[blog] author failed:', authorResult.err instanceof Error ? authorResult.err.message : authorResult.err);
+  Astro.response.status = authorState === 'not-found' ? 404 : 503;
+  setCache(Astro, 'no-store');
+}
+
+const path = authorPath(slug);
+const breadcrumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Blog', href: blogHome() },
+  { name: 'Authors', href: authorsPath() },
+  ...(author ? [{ name: author.name, href: path }] : []),
+];
+const description = author
+  ? (author.bio || `Articles by ${author.name}${author.role ? `, ${author.role}` : ''}, on the PrintFast blog.`).replace(/\s+/g, ' ').slice(0, 300)
+  : 'This PrintFast blog author could not be found.';
+const sameAs = author ? socialLinks(author.social, author.website).map((l) => l.href) : [];
+const schema = author
+  ? {
+      '@context': 'https://schema.org',
+      '@type': 'ProfilePage',
+      '@id': `${absolute(path)}#profile`,
+      url: absolute(path),
+      name: `${author.name} · PrintFast Blog`,
+      isPartOf: { '@id': `${absolute(blogHome())}#blog` },
+      mainEntity: {
+        '@type': 'Person',
+        '@id': `${absolute(path)}#person`,
+        name: author.name,
+        url: absolute(path),
+        jobTitle: author.role || undefined,
+        description: author.bio || undefined,
+        image: absoluteImage(author.avatar || null),
+        sameAs: sameAs.length ? sameAs : undefined,
+        worksFor: { '@type': 'Organization', name: 'PrintFast Digital Marketing', url: absolute('/') },
+      },
+    }
+  : undefined;
+---
+
+{author ? (
+  <BaseLayout
+    title={`${author.name}${author.role ? `, ${author.role}` : ''}${data.page > 1 ? ` · Page ${data.page}` : ''}`}
+    description={description}
+    canonical={absolute(withPage(path, data.page))}
+    ogImage={author.avatar || undefined}
+    noindex={data.state !== 'ok'}
+    breadcrumbs={breadcrumbs}
+    schema={schema}
+  >
+    <ListingView
+      data={data}
+      basePath={path}
+      breadcrumbs={breadcrumbs}
+      gridTitle={`Articles by ${author.name}`}
+      activeAuthor={slug}
+      emptyTitle={`${author.name} hasn’t published yet`}
+      emptyMessage="Their first article is on the way. In the meantime, browse the rest of the blog."
+    >
+      <div slot="hero" class="flex flex-col gap-8 md:flex-row md:items-center">
+        <AuthorAvatar name={author.name} avatar={author.avatar} size={128} decorative={false} class="!ring-4 shadow-soft" />
+        <div class="min-w-0 flex-1">
+          <p class="eyebrow"><i class="fa-solid fa-user-pen" aria-hidden="true"></i> Author</p>
+          <h1 class="mt-4 font-display text-4xl font-extrabold leading-tight tracking-tight sm:text-5xl">{author.name}</h1>
+          {author.role && <p class="mt-2 text-lg font-semibold text-brand-700">{author.role}</p>}
+          {author.bio && <p class="mt-4 max-w-3xl whitespace-pre-line text-base leading-relaxed text-ink-700 sm:text-lg">{author.bio}</p>}
+          <div class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-4">
+            <p class="inline-flex items-center gap-2 text-sm font-semibold text-ink-700">
+              <i class="fa-solid fa-newspaper text-brand-600" aria-hidden="true"></i> {plural(author.count, 'article')} published
+            </p>
+            <SocialLinks name={author.name} social={author.social} website={author.website} />
+          </div>
+        </div>
+      </div>
+    </ListingView>
+  </BaseLayout>
+) : (
+  <BaseLayout title={authorState === 'not-found' ? 'Author not found' : 'Blog temporarily unavailable'} description={description} noindex breadcrumbs={breadcrumbs}>
+    <section class="relative overflow-hidden">
+      <div aria-hidden="true" class="absolute inset-0 -z-10 bg-hero-radial"></div>
+      <div class="container-pf py-16 sm:py-20">
+        <Breadcrumbs items={breadcrumbs} />
+        <h1 class="sr-only">{authorState === 'not-found' ? 'Author not found' : 'Blog temporarily unavailable'}</h1>
+        <div class="mt-10">
+          {authorState === 'not-found' ? (
+            <StatusState kind="not-found" title="We couldn’t find that author" message="The link may be old or mistyped. Meet everyone who writes for the blog instead." />
+          ) : (
+            <StatusState kind="unavailable" />
+          )}
+          {authorState === 'not-found' && (
+            <p class="mt-6 text-center"><a href={authorsPath()} class="font-bold text-brand-600 hover:text-brand-700">See all authors <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i></a></p>
+          )}
+        </div>
+      </div>
+    </section>
+  </BaseLayout>
+)}

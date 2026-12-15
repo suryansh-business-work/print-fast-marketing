@@ -1,0 +1,23 @@
+---
+// Internal: renders builder sections for the CMS server (cms/server/src/lib/renderPage.ts),
+// which drops them into the live site's page. Each section is wrapped in
+// <!--pf:<id>--> markers; the stylesheet link Astro emits is moved into <head>.
+// The server answers 404 here unless the request carries a one-time token.
+import '@styles/global.css';
+import Section from '../../components/sections/Section.astro';
+import type { Section as SectionData } from '../../lib/pages';
+
+const token = Astro.url.searchParams.get('t') ?? '';
+const parked = (globalThis as { __pfCmsFragments?: Map<string, Array<SectionData & { isFirst?: boolean }>> }).__pfCmsFragments;
+const sections = parked?.get(token) ?? [];
+if (!parked?.has(token)) Astro.response.status = 404;
+Astro.response.headers.set('Cache-Control', 'no-store');
+---
+
+{sections.map((s) => (
+  <Fragment>
+    <Fragment set:html={`<!--pf:${s.id}-->`} />
+    <Section section={s} isFirst={s.isFirst === true} />
+    <Fragment set:html={`<!--/pf:${s.id}-->`} />
+  </Fragment>
+))}

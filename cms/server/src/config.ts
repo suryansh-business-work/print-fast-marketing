@@ -44,6 +44,20 @@ export const config = {
     .split(',')
     .map((s) => s.trim().replace(/\/+$/, ''))
     .filter(Boolean),
+  /** Sitemaps of the hand-built sites, listed read-only on the Pages screen (site|url, comma separated). */
+  siteSitemaps: env(
+    'CMS_SITE_SITEMAPS',
+    'main|https://print-fast.com/sitemap-0.xml,shop|https://shop.print-fast.com/sitemap-0.xml',
+  )
+    .split(',')
+    .map((pair) => pair.split('|').map((s) => s.trim()))
+    .filter(([site, url]) => site && url)
+    .map(([site, url]) => ({ site, url })),
+  /** Origins of the hand-built sites. Builder pages are composed inside their live header/footer. */
+  siteOrigins: {
+    main: env('CMS_MAIN_ORIGIN', 'https://print-fast.com').replace(/\/+$/, ''),
+    shop: env('CMS_SHOP_ORIGIN', 'https://shop.print-fast.com').replace(/\/+$/, ''),
+  },
   seed: {
     adminEmail: env('CMS_ADMIN_EMAIL').toLowerCase(),
     adminPassword: env('CMS_ADMIN_PASSWORD'),

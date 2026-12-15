@@ -1,0 +1,22 @@
+---
+// Outer band of every builder section: background, vertical rhythm, anchor id.
+interface Props {
+  background: 'white' | 'muted' | 'navy';
+  anchor?: string;
+  labelledby?: string;
+  tight?: boolean;
+}
+const { background, anchor, labelledby, tight = false } = Astro.props;
+
+const bg = {
+  white: 'bg-white dark:bg-ink-950',
+  muted: 'bg-ink-50 dark:bg-ink-900',
+  navy: 'bg-ink-900 text-white pf-dark-band',
+}[background] ?? 'bg-white dark:bg-ink-950';
+---
+
+<section id={anchor || undefined} aria-labelledby={labelledby} class:list={[bg, tight ? 'section-tight' : 'section', 'scroll-mt-24']}>
+  <div class="container-pf">
+    <slot />
+  </div>
+</section>

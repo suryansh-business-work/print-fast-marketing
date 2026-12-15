@@ -1,0 +1,48 @@
+---
+// GET /blog/search/?q= — works without JavaScript.
+import { searchPath } from '../lib/blog';
+
+export interface Props {
+  id?: string;
+  value?: string;
+  size?: 'lg' | 'md';
+  class?: string;
+  autofocus?: boolean;
+}
+
+const { id = 'blog-search', value = '', size = 'lg', class: className, autofocus = false } = Astro.props;
+const lg = size === 'lg';
+---
+
+<form method="get" action={searchPath()} role="search" aria-label="Search the blog" class:list={['w-full', className]}>
+  <label for={id} class="sr-only">Search articles</label>
+  <div
+    class:list={[
+      'flex items-center gap-2 rounded-2xl bg-white ring-1 ring-ink-200 transition focus-within:ring-2 focus-within:ring-brand-500 dark:bg-ink-900 dark:ring-ink-700',
+      lg ? 'p-2 shadow-soft' : 'p-1.5',
+    ]}
+  >
+    <i class:list={['fa-solid fa-magnifying-glass text-ink-400', lg ? 'pl-3 text-lg' : 'pl-2.5']} aria-hidden="true"></i>
+    <input
+      id={id}
+      type="search"
+      name="q"
+      value={value}
+      placeholder={lg ? 'Search articles, e.g. Google Ads for HVAC' : 'Search articles'}
+      maxlength="100"
+      autocomplete="off"
+      enterkeyhint="search"
+      autofocus={autofocus}
+      required
+      class:list={[
+        'min-w-0 flex-1 border-0 bg-transparent px-1 text-ink-900 placeholder:text-ink-500 focus:outline-none focus:ring-0 focus-visible:ring-0 dark:text-ink-100 dark:placeholder:text-ink-400',
+        lg ? 'py-3 text-base sm:text-lg' : 'py-2 text-sm',
+      ]}
+    />
+    <button type="submit" class:list={['btn-primary shrink-0', lg ? 'px-5 sm:px-6' : 'px-4 py-2 text-xs']}>
+      <span class:list={[lg ? 'hidden sm:inline' : 'sr-only']}>Search</span>
+      <i class:list={['fa-solid fa-arrow-right text-xs', lg ? 'sm:hidden' : '']} aria-hidden="true"></i>
+      {lg && <span class="sr-only sm:hidden">Search</span>}
+    </button>
+  </div>
+</form>

@@ -1,0 +1,110 @@
+---
+// /blog/authors/ — everyone who has published on the blog.
+import BaseLayout from '@layouts/BaseLayout.astro';
+import CTA from '@components/CTA.astro';
+import AuthorAvatar from '../../components/AuthorAvatar.astro';
+import Breadcrumbs from '../../components/Breadcrumbs.astro';
+import SocialLinks from '../../components/SocialLinks.astro';
+import StatusState from '../../components/StatusState.astro';
+import { getAuthors, type AuthorWithCount } from '../../lib/cms';
+import { absolute, authorPath, authorsPath, blogHome, plural, setCache } from '../../lib/blog';
+
+let authors: AuthorWithCount[] = [];
+let state: 'ok' | 'empty' | 'unavailable' = 'ok';
+try {
+  authors = await getAuthors();
+  if (!authors.length) state = 'empty';
+  setCache(Astro, 'public');
+} catch (err) {
+  console.error('[blog] authors failed:', err instanceof Error ? err.message : err);
+  state = 'unavailable';
+  Astro.response.status = 503;
+  setCache(Astro, 'no-store');
+}
+
+const breadcrumbs = [
+  { name: 'Home', href: '/' },
+  { name: 'Blog', href: blogHome() },
+  { name: 'Authors', href: authorsPath() },
+];
+const totalArticles = authors.reduce((n, a) => n + a.count, 0);
+---
+
+<BaseLayout
+  title="Our Authors"
+  description="Meet the PrintFast strategists, marketers and specialists who write the blog: SEO, paid ads, social media, direct mail and websites for home-service businesses."
+  canonical={absolute(authorsPath())}
+  noindex={state !== 'ok'}
+  breadcrumbs={breadcrumbs}
+  schema={{
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: 'Authors · PrintFast Blog',
+    url: absolute(authorsPath()),
+    isPartOf: { '@id': `${absolute(blogHome())}#blog` },
+    mainEntity: {
+      '@type': 'ItemList',
+      itemListElement: authors.map((a, i) => ({ '@type': 'ListItem', position: i + 1, url: absolute(authorPath(a.slug)), name: a.name })),
+    },
+  }}
+>
+  <section class="relative overflow-hidden border-b border-ink-100 dark:border-ink-800">
+    <div aria-hidden="true" class="absolute inset-0 -z-10 bg-hero-radial"></div>
+    <div aria-hidden="true" class="absolute inset-0 -z-10 bg-grid-light bg-grid-32 opacity-40 [mask-image:radial-gradient(ellipse_at_top,black,transparent_70%)]"></div>
+    <div class="container-pf pb-12 pt-8 lg:pb-16 lg:pt-12">
+      <Breadcrumbs items={breadcrumbs} />
+      <div class="mt-8 max-w-3xl">
+        <p class="eyebrow"><i class="fa-solid fa-users" aria-hidden="true"></i> Authors</p>
+        <h1 class="mt-4 font-display text-4xl font-extrabold leading-[1.08] tracking-tight sm:text-5xl">
+          The people behind <span class="gradient-text">the playbooks.</span>
+        </h1>
+        <p class="lead mt-5">Strategists and specialists who run real campaigns for home-service businesses, and write down what works.</p>
+        {state === 'ok' && <p class="mt-5 text-sm font-semibold text-ink-500">{plural(authors.length, 'author')} · {plural(totalArticles, 'article')}</p>}
+      </div>
+    </div>
+  </section>
+
+  <section class="section-tight bg-ink-50/60 lg:py-16">
+    <div class="container-pf">
+      {state === 'unavailable' && <StatusState kind="unavailable" />}
+      {state === 'empty' && <StatusState kind="empty" title="No authors yet" message="Articles are on the way. In the meantime, browse the blog." />}
+      {state === 'ok' && (
+        <ul class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {authors.map((a) => (
+            <li>
+              <article class="group relative flex h-full flex-col rounded-2xl bg-white p-6 ring-1 ring-ink-100 transition duration-300 hover:-translate-y-1 hover:shadow-glow hover:ring-brand-200 has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-brand-500 motion-reduce:hover:translate-y-0 dark:bg-ink-900 dark:ring-ink-800">
+                <div class="flex items-center gap-4">
+                  <AuthorAvatar name={a.name} avatar={a.avatar} size={72} />
+                  <div class="min-w-0">
+                    <h2 class="font-display text-lg font-extrabold leading-snug">
+                      <a href={authorPath(a.slug)} class="text-ink-900 after:absolute after:inset-0 focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-400">{a.name}</a>
+                    </h2>
+                    {a.role && <p class="mt-0.5 text-sm font-semibold text-brand-700">{a.role}</p>}
+                    <p class="mt-1 text-xs font-semibold text-ink-500">{plural(a.count, 'article')}</p>
+                  </div>
+                </div>
+                {a.bio && <p class="mt-4 flex-1 text-sm leading-relaxed text-ink-600 line-clamp-4">{a.bio}</p>}
+                <div class="mt-5 flex items-center justify-between gap-3 border-t border-ink-100 pt-4">
+                  <div class="relative z-10"><SocialLinks name={a.name} social={a.social} website={a.website} size="sm" /></div>
+                  <span class="ml-auto text-sm font-bold text-brand-600" aria-hidden="true">View profile <i class="fa-solid fa-arrow-right text-[10px] transition-transform group-hover:translate-x-0.5"></i></span>
+                </div>
+              </article>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  </section>
+
+  <div class="[&_h2]:text-white">
+    <CTA
+      variant="navy"
+      eyebrow="Work with the authors"
+      title="Get these experts on"
+      highlight="your marketing."
+      description="The people who write these articles run SEO, ads, social and direct mail for home-service contractors in all 50 states. Get a free strategy call."
+      primaryCta={{ label: 'Get a free strategy call', href: '/contact-us/' }}
+      secondaryCta={{ label: 'Browse the blog', href: blogHome() }}
+    />
+  </div>
+</BaseLayout>

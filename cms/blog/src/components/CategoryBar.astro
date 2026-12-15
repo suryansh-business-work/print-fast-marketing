@@ -1,4 +1,5 @@
 ---
+// Horizontal topic pills under the hero (scrolls sideways on small screens).
 import type { Category } from '../lib/cms';
 import { blogHome, categoryPath } from '../lib/blog';
 
@@ -6,22 +7,24 @@ export interface Props {
   categories: Category[];
   /** Slug of the active category; undefined = "All". */
   active?: string;
+  /** Highlight "All posts" when no category is active (only on the blog home). */
+  allActive?: boolean;
 }
 
-const { categories, active } = Astro.props;
+const { categories, active, allActive = !active } = Astro.props;
 const chip =
   'inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition-colors';
 const idle =
-  'bg-white text-ink-700 ring-1 ring-ink-200 hover:text-brand-600 hover:ring-brand-500 dark:bg-ink-900 dark:text-ink-200 dark:ring-ink-700';
-const on = 'bg-brand-500 text-white shadow-soft ring-1 ring-brand-500';
+  'bg-white text-ink-700 ring-1 ring-ink-200 hover:text-brand-700 hover:ring-brand-300 dark:bg-ink-900 dark:text-ink-200 dark:ring-ink-700 dark:hover:text-brand-300';
+const on = 'bg-brand-600 text-white ring-1 ring-brand-600';
 ---
 
 {categories.length > 0 && (
-  <nav aria-label="Blog categories" class="border-y border-ink-100 bg-white/90 backdrop-blur dark:border-ink-800 dark:bg-ink-950/90">
+  <nav aria-label="Blog topics" class="border-y border-ink-100 bg-white/90 backdrop-blur dark:border-ink-800 dark:bg-ink-950/90">
     <div class="container-pf">
-      <ul class="-mx-1 flex gap-2 overflow-x-auto px-1 py-4 [scrollbar-width:thin]">
+      <ul class="-mx-1 flex gap-2 overflow-x-auto px-1 py-3.5 [scrollbar-width:thin]">
         <li>
-          <a href={blogHome()} class:list={[chip, active ? idle : on]} aria-current={active ? undefined : 'page'}>
+          <a href={blogHome()} class:list={[chip, allActive ? on : idle]} aria-current={allActive ? 'page' : undefined}>
             <i class="fa-solid fa-layer-group text-xs" aria-hidden="true"></i> All posts
           </a>
         </li>
@@ -33,8 +36,8 @@ const on = 'bg-brand-500 text-white shadow-soft ring-1 ring-brand-500';
                 {c.name}
                 <span class:list={[
                   'rounded-full px-2 py-0.5 text-[11px] font-bold',
-                  isOn ? 'bg-white/20 text-white' : 'bg-ink-100 text-ink-600 dark:bg-ink-800 dark:text-ink-300',
-                ]}>{c.count}</span>
+                  isOn ? 'bg-white/20 text-white' : 'bg-ink-100 text-ink-700 dark:text-ink-200',
+                ]}>{c.count}<span class="sr-only"> articles</span></span>
               </a>
             </li>
           );

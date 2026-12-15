@@ -3,14 +3,21 @@
 import BaseLayout from '@layouts/BaseLayout.astro';
 import ListingView from '../../components/ListingView.astro';
 import { loadListing } from '../../lib/listing';
-import { absolute, blogHome, safeDecode, slugify, tagPath, unslugify, withPage } from '../../lib/blog';
+import { absolute, blogHome, safeDecode, setCache, slugify, tagPath, unslugify, withPage } from '../../lib/blog';
 
 const slug = slugify(safeDecode(Astro.params.tag ?? ''));
-const data = await loadListing(Astro, { tag: slug });
+const data = await loadListing(Astro, { tag: slug, withSidebar: true });
 
-// Show the tag as the author wrote it when any listed post carries it.
+// Show the tag as the author wrote it.
+const known = data.sidebar?.tags.find((t) => t.slug === slug);
 const name =
-  [data.featured, ...data.posts].flatMap((p) => p?.tags ?? []).find((t) => slugify(t) === slug) ?? unslugify(slug);
+  known?.name ?? data.posts.flatMap((p) => p.tags).find((t) => slugify(t) === slug) ?? unslugify(slug);
+
+// No live post carries this tag: a real 404 rather than an empty 200.
+if (data.state === 'empty') {
+  Astro.response.status = 404;
+  setCache(Astro, 'no-store');
+}
 
 const path = tagPath(slug);
 const breadcrumbs = [
@@ -39,9 +46,12 @@ const breadcrumbs = [
     eyebrow="Tag"
     eyebrowIcon="fa-hashtag"
     title={`#${name}`}
-    description={`Articles tagged ${name}.${data.total ? ` ${data.total} article${data.total === 1 ? '' : 's'}.` : ''}`}
+    description={`Articles about ${name} for home-service businesses, newest first.`}
     basePath={path}
     gridTitle={`Tagged ${name}`}
     breadcrumbs={breadcrumbs}
+    activeTag={slug}
+    emptyTitle="No articles with this tag"
+    emptyMessage="This tag isn’t used on any published article. Try a topic or search instead."
   />
 </BaseLayout>
