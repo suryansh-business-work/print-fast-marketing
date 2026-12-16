@@ -8,6 +8,7 @@ import { plainText } from '../lib/sanitize.js';
 import { sendMail } from '../lib/mailer.js';
 import { submissionEmail } from '../lib/emails.js';
 import { config } from '../config.js';
+import { isCustomServeOrigin } from '../lib/domains.js';
 
 // Public intake for every website form. The sites still post to Zoho as before;
 // this is the copy the admin portal shows under "Form submissions".
@@ -15,7 +16,8 @@ export const formsRouter = Router();
 
 formsRouter.use(
   cors({
-    origin: (origin, cb) => cb(null, !origin || config.corsOrigins.includes(origin.replace(/\/+$/, ''))),
+    // Plus custom domains that serve a website (Settings → Domains).
+    origin: (origin, cb) => cb(null, !origin || config.corsOrigins.includes(origin.replace(/\/+$/, '')) || isCustomServeOrigin(origin)),
     methods: ['POST', 'OPTIONS'],
     credentials: false,
     maxAge: 86400,

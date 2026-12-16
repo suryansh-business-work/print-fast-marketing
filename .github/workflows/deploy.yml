@@ -231,6 +231,7 @@ jobs:
           mkdir -p payload
           cp deploy/apps.json payload/
           cp deploy/remote/provision.sh payload/
+          cp deploy/remote/pf-domain-sync.sh payload/
           cp -r deploy/nginx payload/nginx
 
           # Secrets go into a 0600 file rather than the SSH command line, so

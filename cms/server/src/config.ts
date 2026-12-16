@@ -59,6 +59,11 @@ export const config = {
    */
   serverIpv4: env('CMS_SERVER_IPV4'),
   serverIpv6: env('CMS_SERVER_IPV6'),
+  /**
+   * Shared secret of the host agent (deploy/remote/pf-domain-sync.sh) that configures Nginx + SSL
+   * for custom domains. provision.sh creates it in /etc/pf/domain-sync.token. Empty: agent endpoints refuse.
+   */
+  domainSyncToken: env('CMS_DOMAIN_SYNC_TOKEN'),
   /** Origins of the hand-built sites. Builder pages are composed inside their live header/footer. */
   siteOrigins: {
     main: env('CMS_MAIN_ORIGIN', 'https://print-fast.com').replace(/\/+$/, ''),

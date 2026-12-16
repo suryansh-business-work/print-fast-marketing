@@ -35,6 +35,10 @@ const schema = new Schema(
     navigation: { type: Schema.Types.Mixed, default: null },
     /** Domains & DNS (lib/domains.ts). */
     domains: { type: Schema.Types.Mixed, default: null },
+    // Not declared on purpose: `ssl` (renew window, check schedule, renew queue) and `domainSync`
+    // (the host agent's last report) are written with atomic operators on the raw collection by
+    // lib/domainSync.ts. Declaring them would let Mongoose write their defaults back on every
+    // save of this document and overwrite a report or a queued renewal.
     /** robots.txt / sitemap.xml files and paths (lib/siteFiles.ts). */
     siteFiles: { type: Schema.Types.Mixed, default: null },
     /** Redirects (lib/redirects.ts). */

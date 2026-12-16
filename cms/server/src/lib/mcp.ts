@@ -742,18 +742,60 @@ export function buildMcpServer(token: string) {
   });
 
   // --- domains & DNS ---------------------------------------------------------------------------
-  tool('list_domains', { title: 'Domains & DNS', description: 'Domains the websites answer on, the A records they need (server IP) and whether Cloudflare is connected.', readOnly: true }, {}, async () =>
+  tool('list_domains', { title: 'Domains & DNS', description: 'Built-in domains (deploy-managed, read-only) and custom domains/subdomains added in the CMS, the DNS records each needs (A → server IP), who hosts each domain\'s DNS, whether Cloudflare is connected, and the server agent\'s Nginx/SSL status and certificates.', readOnly: true }, {}, async () =>
     ok(await call(t, 'GET', '/domains')),
   );
   tool('check_domain_dns', { title: 'Check a domain\'s DNS', description: 'Resolve A/AAAA/CNAME on several public resolvers, compare with the server IP, check HTTPS and mail records (MX, SPF, DMARC).', readOnly: true }, {
     host: z.string().describe('e.g. print-fast.com'),
   }, async (a) => ok(await call(t, 'POST', '/domains/check', a)));
-  tool('add_domain', { title: 'Add a domain', description: 'Register a domain in the CMS (which site it serves). A new domain also needs a server vhost and certificate at the next deploy.' }, {
-    host: z.string(), site: z.enum(['main', 'shop', 'blog', 'redirect']), redirectTo: z.string().optional(), primary: z.boolean().optional(), notes: z.string().optional(),
-  }, async (a) => ok(await call(t, 'POST', '/domains', a)));
-  tool('set_domain_a_record', { title: 'Create or update the A record (Cloudflare)', description: 'Point a domain at the server by creating/updating its A (and AAAA) record through the connected Cloudflare account. Confirm with the user first: this changes live DNS.' }, {
+  const domainTarget = {
+    site: z.enum(['main', 'shop']).default('main').describe('Website that answers on it (mode "serve")'),
+    mode: z.enum(['serve', 'redirect']).default('serve').describe('"serve" the website, or 301 "redirect" every URL'),
+    redirectTo: z.string().optional().describe('mode "redirect": full https:// address; the path is kept'),
+    notes: z.string().optional(),
+  };
+  tool('add_domain', { title: 'Add a domain', description: 'Add a custom domain (e.g. example.com) that serves the main or shop website or redirects. The server agent then writes its Nginx config within a minute and issues a Let\'s Encrypt certificate once its A record points at the server (see list_domains for the record). www: true also adds www.<domain> redirecting to it.' }, {
+    host: z.string().describe('e.g. example.com'), www: z.boolean().optional(), ...domainTarget,
+  }, async (a) => ok(await call(t, 'POST', '/domains', { kind: 'domain', ...a })));
+  tool('add_subdomain', { title: 'Add a subdomain', description: 'Add a subdomain of a listed domain (built-in apex like print-fast.com, or a custom domain), e.g. label "offers" + parent "print-fast.com" → offers.print-fast.com. It then needs an A record at the parent\'s DNS host.' }, {
+    parent: z.string().describe('e.g. print-fast.com'), label: z.string().describe('e.g. offers'), ...domainTarget,
+  }, async (a) => ok(await call(t, 'POST', '/domains', { kind: 'subdomain', ...a })));
+  tool('update_domain', { title: 'Change a custom domain', description: 'Change which website a custom domain serves, or make it redirect. Pass every field (site, mode, redirectTo, notes). Changes live traffic within a minute: confirm with the user first.' }, {
+    id: z.string().describe('Domain id from list_domains'), ...domainTarget,
+  }, async ({ id, ...a }) => ok(await call(t, 'PUT', `/domains/${encodeURIComponent(id)}`, a)));
+  tool('remove_domain', { title: 'Remove a custom domain', description: 'Remove a custom domain: the server agent deletes its Nginx config and certificate, and the domain stops answering. DNS records are not touched. Confirm with the user first.', destructive: true }, {
+    id: z.string().describe('Domain id from list_domains'),
+  }, async ({ id }) => ok(await call(t, 'DELETE', `/domains/${encodeURIComponent(id)}`)));
+  tool('set_domain_a_record', { title: 'Create or update the A record (Cloudflare)', description: 'Point a domain at the server by creating/updating its A (and AAAA) record through the connected Cloudflare account. Only for domains whose DNS is on Cloudflare. Confirm with the user first: this changes live DNS.' }, {
     id: z.string().describe('Domain id from list_domains'), proxied: z.boolean().default(false), ttl: z.number().int().optional(),
   }, async ({ id, ...a }) => ok(await call(t, 'POST', `/domains/${encodeURIComponent(id)}/a-record`, a)));
+  tool('list_dns_records', { title: 'DNS records (Cloudflare)', description: 'Cloudflare DNS records at or below a custom domain. Only for domains whose DNS is on the connected Cloudflare account (print-fast.com is on Fastmail, which has no API).', readOnly: true }, {
+    id: z.string().describe('Domain id from list_domains'),
+  }, async ({ id }) => ok(await call(t, 'GET', `/domains/${encodeURIComponent(id)}/dns-records`)));
+  tool('add_dns_record', { title: 'Add a DNS record (Cloudflare)', description: 'Create an A, AAAA, CNAME, TXT or MX record under a custom domain in Cloudflare. name is relative to the domain ("@" = the domain itself, "www", "_dmarc"). Confirm with the user first: this changes live DNS.' }, {
+    id: z.string().describe('Domain id from list_domains'),
+    type: z.enum(['A', 'AAAA', 'CNAME', 'TXT', 'MX']),
+    name: z.string().default('@'),
+    content: z.string().describe('IP address, target host name or TXT text'),
+    ttl: z.number().int().optional(),
+    proxied: z.boolean().optional().describe('A/AAAA/CNAME only; keep false for domains this server certifies'),
+    priority: z.number().int().optional().describe('MX only'),
+  }, async ({ id, ...a }) => ok(await call(t, 'POST', `/domains/${encodeURIComponent(id)}/dns-records`, a)));
+  tool('delete_dns_record', { title: 'Delete a DNS record (Cloudflare)', description: 'Delete a Cloudflare DNS record of a custom domain (record id from list_dns_records). Confirm with the user first: this changes live DNS.', destructive: true }, {
+    id: z.string().describe('Domain id from list_domains'), recordId: z.string(),
+  }, async ({ id, recordId }) => ok(await call(t, 'DELETE', `/domains/${encodeURIComponent(id)}/dns-records/${encodeURIComponent(recordId)}`)));
+  tool('domain_sync_status', { title: 'Server agent & SSL status', description: 'What the server agent last reported: per custom domain Nginx and SSL status, every certificate on the server with its expiry and days left, the renew window, the SSL check schedule (last / next full check) and whether the agent is running.', readOnly: true }, {}, async () =>
+    ok(await call(t, 'GET', '/domains/status')),
+  );
+  tool('renew_certificate', { title: 'Renew a certificate now', description: 'Queue a forced renewal of one Let\'s Encrypt certificate (name from domain_sync_status); the server agent runs it within a minute. Let\'s Encrypt limits renewals (5 per week per set of names): confirm with the user first.' }, {
+    certName: z.string().describe('e.g. print-fast-main or pf-custom-offers.print-fast.com'),
+  }, async (a) => ok(await call(t, 'POST', '/domains/ssl/renew', a)));
+  tool('check_certificates_now', { title: 'Run the SSL check now', description: 'Ask the server agent for a full certificate pass (certbot renew for anything inside the renew window, force-renew of anything with 5 days or less) at its next run, instead of waiting for the schedule.' }, {}, async () =>
+    ok(await call(t, 'POST', '/domains/ssl/check')),
+  );
+  tool('set_ssl_renew_window', { title: 'SSL renewal settings', description: 'renewWindowDays (5–60, default 30): certificates renew this many days before they expire. checkEveryDays (1–7, default 3): how often the server agent runs the full certificate check. Pass both.' }, {
+    renewWindowDays: z.number().int().min(5).max(60), checkEveryDays: z.number().int().min(1).max(7).default(3),
+  }, async (a) => ok(await call(t, 'PUT', '/domains/ssl', a)));
 
   // --- site preferences ------------------------------------------------------------------------
   tool('get_preferences', { title: 'Site preferences', description: 'Language/time zone, blog reading options, RSS, upload rules, maintenance mode and security settings.', readOnly: true }, {}, async () =>

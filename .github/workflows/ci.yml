@@ -60,7 +60,7 @@ jobs:
         run: node scripts/manifest-secrets.mjs --check
 
       - name: Shell scripts parse
-        run: bash -n deploy/remote/provision.sh && bash -n deploy/remote/mongo-setup.sh
+        run: bash -n deploy/remote/provision.sh && bash -n deploy/remote/mongo-setup.sh && bash -n deploy/remote/pf-domain-sync.sh
 
       - name: Summary
         if: always()

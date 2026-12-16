@@ -2,7 +2,7 @@ import { Router } from 'express';
 import * as yup from 'yup';
 import { ah, HttpError, validate } from '../lib/http.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
-import { config } from '../config.js';
+import { siteForHostname } from '../lib/domains.js';
 import { SITES, type SiteKey } from '../lib/pageSchema.js';
 import {
   checkRedirects,
@@ -81,8 +81,7 @@ redirectsRouter.post('/test', ah(async (req, res) => {
     try {
       const u = new URL(url);
       path = u.pathname;
-      const shopHost = new URL(config.siteOrigins.shop).hostname;
-      testSite = u.hostname === shopHost ? 'shop' : 'main';
+      testSite = siteForHostname(u.hostname);
     } catch {
       throw new HttpError(400, 'Enter a valid address', { url: 'Enter a valid address' });
     }

@@ -45,6 +45,8 @@ import { errorHandler, notFoundApi } from './middleware/error.js';
 import { ah } from './lib/http.js';
 import { navigationRouter } from './routes/navigation.js';
 import { domainsRouter } from './routes/domains.js';
+import { domainSyncRouter } from './routes/domainSync.js';
+import { refreshHostMap, siteForHostname } from './lib/domains.js';
 import { siteFilesRouter } from './routes/siteFiles.js';
 import { redirectsRouter } from './routes/redirects.js';
 import { preferencesRouter } from './routes/preferences.js';
@@ -158,6 +160,9 @@ api.use('/preferences', preferencesRouter);
 api.use(notFoundApi);
 api.use(errorHandler);
 
+// Host agent (deploy/remote/pf-domain-sync.sh): token-protected, loopback only, and mounted
+// before the admin API so the session auth and the admin IP allow-list do not apply.
+app.use('/api/cms/domains/sync', domainSyncRouter);
 app.use('/api/cms', api);
 
 // ---------------------------------------------------------------------------
@@ -254,8 +259,9 @@ async function mountBlog() {
 // page, or a fast 404 for everything else. Drafts are previewed in the admin
 // at /admin/preview/<id>.
 // ---------------------------------------------------------------------------
-const siteForHost = (req: express.Request): SiteKey =>
-  req.hostname === new URL(config.siteOrigins.shop).hostname ? 'shop' : 'main';
+// Custom domains added in Settings → Domains answer as the website they serve (lib/domains.ts).
+// Canonical URLs, sitemaps and SEO keep pointing at the primary domains (config.siteOrigins).
+const siteForHost = (req: express.Request): SiteKey => siteForHostname(req.hostname);
 
 async function previewer(req: express.Request) {
   const session = readSession(req.cookies?.[SESSION_COOKIE]);
@@ -265,7 +271,8 @@ async function previewer(req: express.Request) {
 }
 
 const sendPage = (res: express.Response, html: string, preview: boolean) => {
-  res.set('Cache-Control', preview ? 'no-store' : 'public, max-age=60');
+  // no-cache: browsers re-check on every visit (a cheap 304 via ETag), so saved changes show at once.
+  res.set('Cache-Control', preview ? 'no-store' : 'public, no-cache');
   if (preview) res.set('X-Robots-Tag', 'noindex, nofollow');
   res.type('html').send(html);
 };
@@ -359,6 +366,7 @@ async function main() {
   onNavigationChange(clearRendered);
   startRedirects();
   await loadSiteFiles().catch((err) => console.warn('[cms] site files load failed:', err?.message ?? err));
+  await refreshHostMap().catch((err) => console.warn('[cms] domain map load failed:', err?.message ?? err));
   await loadPreferences().catch((err) => console.warn('[cms] preferences load failed:', err?.message ?? err));
   // Before the blog and pages: maintenance mode (503), then redirects.
   app.use(maintenanceMiddleware(internalRequest, () => seoStateNow()?.seo.siteName || 'PrintFast'));

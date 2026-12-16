@@ -89,7 +89,7 @@ export const readPage = (url: URL): number => {
 export type CacheMode = 'public' | 'no-store';
 
 export const setCache = (Astro: AstroGlobal, mode: CacheMode) => {
-  Astro.response.headers.set('Cache-Control', mode === 'public' ? 'public, max-age=60' : 'no-store');
+  Astro.response.headers.set('Cache-Control', mode === 'public' ? 'public, no-cache' : 'no-store');
 };
 
 /** Page numbers to show, with `null` for an ellipsis gap: 1 … 4 5 6 … 12 */

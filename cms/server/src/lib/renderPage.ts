@@ -80,10 +80,34 @@ const canvasLabel = (s: Section) =>
  * `firstHeroId`: the hero rendered as the page's big h1 hero (default: the first
  * section, when it is a visible hero — the same rule renderPage uses).
  */
+/**
+ * The site's own stylesheets (and <html>/<body> classes) from the page shell, so
+ * imported sections and the theme look the same in the editor as on the site.
+ * URLs are made absolute against the site's origin; scripts are left out.
+ */
+export async function shellAssets(site: SiteKey, path: string): Promise<{ head: string; htmlClass: string; bodyClass: string }> {
+  const html = await fetchOriginal(site, path).catch(() => null);
+  if (!html) return { head: '', htmlClass: '', bodyClass: '' };
+  const origin = config.siteOrigins[site];
+  const headPart = html.match(/<head[^>]*>([\s\S]*?)<\/head>/i)?.[1] ?? '';
+  const tags = [
+    ...headPart.matchAll(/<link\b[^>]*>/gi),
+    ...headPart.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi),
+  ]
+    .map((m) => m[0])
+    .filter((t) => !t.startsWith('<link') || /\srel=["']?stylesheet["'\s>]/i.test(t));
+  const abs = (t: string) =>
+    t
+      .replace(/(href|src)="\/(?!\/)/g, `$1="${origin}/`)
+      .replace(/url\((['"]?)\/(?!\/)/g, `url($1${origin}/`);
+  const cls = (tag: string) => html.match(new RegExp(`<${tag}\\b[^>]*\\sclass="([^"]*)"`, 'i'))?.[1] ?? '';
+  return { head: tags.map(abs).join('\n'), htmlClass: cls('html'), bodyClass: cls('body') };
+}
+
 export async function renderCanvas(
   sections: Section[],
-  opts: { cmsOrigin: string; firstHeroId?: string | null },
-): Promise<{ head: string; sections: CanvasSection[] }> {
+  opts: { cmsOrigin: string; firstHeroId?: string | null; shell?: { site: SiteKey; path: string } },
+): Promise<{ head: string; htmlClass: string; bodyClass: string; sections: CanvasSection[] }> {
   const visible = sections.filter((s) => !s.hidden);
   const firstHeroId = opts.firstHeroId !== undefined ? opts.firstHeroId : visible[0]?.type === 'hero' ? visible[0].id : null;
   const builder = sections
@@ -98,8 +122,12 @@ export async function renderCanvas(
   const absHead = head
     .replace(/<script[\s\S]*?<\/script>/g, '')
     .replace(/(href|src)="\/(?!\/)/g, `$1="${opts.cmsOrigin}/`);
+  const shell = opts.shell ? await shellAssets(opts.shell.site, opts.shell.path) : { head: '', htmlClass: '', bodyClass: '' };
   return {
-    head: absHead,
+    // Site CSS first, so the builder's own section styles win where they overlap.
+    head: [shell.head, absHead].filter(Boolean).join('\n'),
+    htmlClass: shell.htmlClass,
+    bodyClass: shell.bodyClass,
     sections: sections.map((s) => ({
       id: s.id,
       type: s.type,

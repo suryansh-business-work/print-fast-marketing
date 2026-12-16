@@ -22,6 +22,7 @@ import ConnectPage from './pages/connect/ConnectPage';
 import NotFoundPage from './pages/NotFoundPage';
 import LoadingScreen from './components/LoadingScreen';
 import { FeaturesProvider, RequireFeature } from './features/FeaturesContext';
+import { SiteProvider } from './features/SiteContext';
 
 // The editor pulls in Tiptap; load it on demand so sign-in stays light.
 const PostEditorPage = lazy(() => import('./pages/posts/PostEditorPage'));
@@ -149,7 +150,9 @@ export default function App() {
       <NotifyProvider>
         <AuthProvider>
           <FeaturesProvider>
-            <RouterProvider router={router} />
+            <SiteProvider>
+              <RouterProvider router={router} />
+            </SiteProvider>
           </FeaturesProvider>
         </AuthProvider>
       </NotifyProvider>

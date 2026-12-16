@@ -230,6 +230,9 @@ export default function LiveEditorPage() {
     const { hrefs, css } = splitHead(initial.canvas.head);
 
     const frameStyles = (doc: Document) => {
+      // The site's own <html>/<body> classes (fonts, colours, background) so sections look as they do live.
+      for (const c of (initial.canvas.htmlClass ?? '').split(/\s+/).filter(Boolean)) doc.documentElement.classList.add(c);
+      for (const c of (initial.canvas.bodyClass ?? '').split(/\s+/).filter(Boolean)) doc.body?.classList.add(c);
       if (doc.getElementById('pf-site-css')) return;
       doc.head.insertAdjacentHTML('beforeend', `<style id="pf-site-css">${css}</style><style id="pf-editor-css">${CANVAS_CSS}</style>`);
     };

@@ -1,3 +1,4 @@
+import { useSite } from '../../features/SiteContext';
 import { useEffect, useState } from 'react';
 import { Controller, useForm, useWatch, type Resolver } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -112,7 +113,7 @@ export default function SiteFilesTab() {
   const { on } = useFeatures();
   const robotsOn = on('seo.robots');
   const sitemapOn = on('seo.sitemap');
-  const [site, setSite] = useState<Site>('main');
+  const { site, setSite } = useSite();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [robotsPreview, setRobotsPreview] = useState<{ text: string | null; source: string } | null>(null);

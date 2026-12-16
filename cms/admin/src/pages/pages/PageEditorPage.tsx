@@ -60,6 +60,7 @@ import {
 } from './pageForm';
 import { ADDABLE_TYPES, MAX_SECTIONS, newSection, newSectionId, normalizeSection, sectionSummary, type SectionForm, type SectionType } from './sections';
 import HistoryTools from '../../components/history/HistoryTools';
+import { useSite } from '../../features/SiteContext';
 import AiPageEditButton, { AiPageEditDialog, type AiPageInput, type AiPageResult } from '../../components/ai/AiPageEditButton';
 import { SECTION_META } from './sectionMeta';
 import SectionEditor from './SectionEditor';
@@ -87,6 +88,7 @@ function sectionErrorIndexes(errors: FieldErrors<PageForm>): number[] {
 }
 
 export default function PageEditorPage() {
+  const { site: currentSite } = useSite();
   const { id } = useParams();
   const isNew = !id || id === 'new';
   const navigate = useNavigate();
@@ -115,7 +117,7 @@ export default function PageEditorPage() {
   const { control, handleSubmit, reset, setValue, setError, getValues, formState } = useForm<PageForm>({
     ...FORM_MODES,
     resolver: yupResolver(pageSchema) as unknown as Resolver<PageForm>,
-    defaultValues: emptyPage(),
+    defaultValues: { ...emptyPage(), site: currentSite },
   });
   const { isDirty } = formState;
   const { fields, insert, remove, move, replace } = useFieldArray<PageForm, 'sections', '_key'>({ control, name: 'sections', keyName: '_key' });
@@ -130,7 +132,7 @@ export default function PageEditorPage() {
     if (isNew) {
       setPage(null);
       setSlugEdited(false);
-      reset(emptyPage());
+      reset({ ...emptyPage(), site: currentSite });
       setExpanded(new Set());
       setEditorKey('new');
       setLoading(false);

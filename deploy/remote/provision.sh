@@ -11,6 +11,7 @@
 #   nginx/snippets/*.conf     routing snippets (rewritten every deploy)
 #   nginx/sites-available/*   vhosts (installed only when missing)
 #   deploy.env                secrets, mode 600, sourced then removed
+#   pf-domain-sync.sh         custom domains agent (installed as a systemd timer)
 #
 # Environment:
 #   IMAGE_TAG            tag to deploy (usually the commit SHA)
@@ -68,6 +69,24 @@ if [[ -n "${DOCKERHUB_USERNAME:-}" && -n "${DOCKERHUB_TOKEN:-}" ]]; then
   printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin >/dev/null
 fi
 
+# ---------------------------------------------------------------------------
+# Host agent credentials (pf-domain-sync, installed further down). Created
+# before the containers start: the CMS gets the token through the
+# "@hostfile:/etc/pf/domain-sync.token" value in apps.json.
+# ---------------------------------------------------------------------------
+install -d -m 0755 /etc/pf
+if [[ ! -s /etc/pf/domain-sync.token ]]; then
+  ( umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > /etc/pf/domain-sync.token )
+  echo "  created /etc/pf/domain-sync.token"
+fi
+chmod 600 /etc/pf/domain-sync.token
+if [[ "$FALLBACK_SERVER_NAME" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
+  printf '%s\n' "$FALLBACK_SERVER_NAME" > /etc/pf/server-ipv4
+fi
+if [[ -n "${CERTBOT_EMAIL:-}" ]]; then
+  printf '%s\n' "$CERTBOT_EMAIL" > /etc/pf/certbot-email
+fi
+
 # Which apps to touch this run.
 mapfile -t APP_NAMES < <(jq -r '.apps[].name' "$MANIFEST" | strip_cr)
 if [[ -n "${ONLY_APPS:-}" ]]; then
@@ -102,7 +121,8 @@ for NAME in "${APP_NAMES[@]}"; do
     continue
   fi
 
-  # Resolve the manifest's env list, expanding @secret:NAME from the environment.
+  # Resolve the manifest's env list, expanding @secret:NAME from the environment
+  # and @hostfile:/path from a file on this server (e.g. the domain agent token).
   RUN_ARGS=()
   while IFS= read -r ENTRY; do
     [[ -z "$ENTRY" ]] && continue
@@ -113,6 +133,14 @@ for NAME in "${APP_NAMES[@]}"; do
       VALUE="${!SECRET_NAME:-}"
       if [[ -z "$VALUE" ]]; then
         warn "${NAME}: secret ${SECRET_NAME} is empty — leaving it unset in the container"
+        continue
+      fi
+    elif [[ "$VALUE" == @hostfile:* ]]; then
+      HOST_FILE="${VALUE#@hostfile:}"
+      VALUE=""
+      [[ -r "$HOST_FILE" ]] && VALUE="$(tr -d '\r\n' < "$HOST_FILE")"
+      if [[ -z "$VALUE" ]]; then
+        warn "${NAME}: ${HOST_FILE} is missing or empty — leaving ${KEY} unset in the container"
         continue
       fi
     fi
@@ -267,6 +295,7 @@ for CANDIDATE in /etc/nginx/sites-enabled/* /etc/nginx/conf.d/*.conf; do
   [[ -e "$CANDIDATE" ]] || continue
   BASE="$(basename "$CANDIDATE")"
   [[ -f "${HERE}/nginx/sites-available/${BASE}" ]] && continue   # one of ours
+  [[ "$BASE" == pf-custom-* ]] && continue                        # CMS custom domains (pf-domain-sync)
 
   if grep -qE '^\s*listen[^;]*default_server' "$CANDIDATE" 2>/dev/null; then
     disable_vhost "$CANDIDATE" "claims default_server, which collides with 00-default.conf"
@@ -289,6 +318,7 @@ for HOST in ${OWNED_HOSTS[@]+"${OWNED_HOSTS[@]}"}; do
     [[ -e "$OTHER" ]] || continue
     BASE="$(basename "$OTHER")"
     [[ -f "${HERE}/nginx/sites-available/${BASE}" ]] && continue
+    [[ "$BASE" == pf-custom-* ]] && continue
     if claims_host "$OTHER" "$HOST"; then
       warn "${HOST} is still declared by ${OTHER} — it may take precedence over ours"
     fi
@@ -405,6 +435,62 @@ systemctl reload nginx
 HOOK
 chmod +x /etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh
 systemctl enable --now certbot.timer >/dev/null 2>&1 || true
+
+# ---------------------------------------------------------------------------
+# Custom domains agent (Settings → Domains & DNS in the CMS)
+#
+# pf-domain-sync pulls the CMS's custom domains every minute, writes their
+# Nginx vhosts (pf-custom-*.conf), issues their certificates, applies the SSL
+# renew window / 3-day check schedule and reports back. certbot.timer above
+# stays enabled as the safety net for renewals.
+# ---------------------------------------------------------------------------
+log "Installing the custom domains agent (pf-domain-sync)"
+if [[ -f "${HERE}/pf-domain-sync.sh" ]]; then
+  install -m 0755 "${HERE}/pf-domain-sync.sh" /usr/local/bin/pf-domain-sync
+  install -d -m 0700 /var/lib/pf-domain-sync
+
+  CMS_PORT="$(jq -r '.apps[] | select(.name == "print-fast-cms") | .hostPort // 9004' "$MANIFEST" | strip_cr)"
+  printf 'PF_CMS_URL=http://127.0.0.1:%s\n' "${CMS_PORT:-9004}" > /etc/pf/domain-sync.env
+
+  cat > /etc/systemd/system/pf-domain-sync.service <<'UNIT'
+[Unit]
+Description=PrintFast custom domains agent (Nginx + Let's Encrypt for domains added in the CMS)
+After=network-online.target nginx.service docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/pf/domain-sync.env
+ExecStart=/usr/local/bin/pf-domain-sync
+TimeoutStartSec=15min
+Nice=10
+UNIT
+
+  cat > /etc/systemd/system/pf-domain-sync.timer <<'UNIT'
+[Unit]
+Description=Run pf-domain-sync every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=5s
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+  systemctl daemon-reload
+  systemctl enable --now pf-domain-sync.timer >/dev/null
+  # One run now, so domains added before this deploy are picked up immediately.
+  if /usr/local/bin/pf-domain-sync; then
+    echo "  pf-domain-sync ran; timer active (every minute)."
+  else
+    warn "pf-domain-sync failed its first run — see: journalctl -u pf-domain-sync"
+  fi
+else
+  warn "pf-domain-sync.sh missing from the payload — the custom domains agent was not installed"
+fi
 
 # ---------------------------------------------------------------------------
 # Cleanup

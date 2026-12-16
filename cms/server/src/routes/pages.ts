@@ -4,7 +4,7 @@ import { Router } from 'express';
 import * as yup from 'yup';
 import { Page, serializePage, type PageDoc } from '../models/Page.js';
 import { ah, escapeRegex, HttpError, pageParams, str, validate } from '../lib/http.js';
-import { cleanSections, pageSchema, SECTION_TYPES, SITES, PAGE_PATH, type PageInput } from '../lib/pageSchema.js';
+import { cleanSections, pageSchema, SECTION_TYPES, SITES, PAGE_PATH, type PageInput, type SiteKey } from '../lib/pageSchema.js';
 import { renderCanvas } from '../lib/renderPage.js';
 import { findSitePage, sitePages } from '../lib/sitePages.js';
 import { fetchOriginal, importFromHtml } from '../lib/siteShell.js';
@@ -226,6 +226,8 @@ pagesRouter.post('/:id/revisions/:rev/restore', requireFeature('pages.revisions'
 // sections sent by the editor, e.g. after a layout option changed.
 // ---------------------------------------------------------------------------
 const requestOrigin = (req: import('express').Request) => `${req.protocol}://${req.get('host')}`;
+/** The shell the page is shown in: its own built-in page when imported, else the site's home page (as renderPage does). */
+const canvasShell = (page: PageDoc) => ({ site: page.site as SiteKey, path: page.source?.path || '/' });
 
 const ITEM_TYPES = new Set(['cards', 'stats', 'faq', 'gallery']);
 /** Unsaved sections from the editor: schema defaults filled in and HTML cleaned, so the renderer never trips. */
@@ -250,7 +252,7 @@ function canvasSections(raw: unknown, previous: unknown[]): Array<Record<string,
 pagesRouter.get('/:id/canvas', requireFeature('pages.liveEditor'), ah(async (req, res) => {
   const page = await findPage(String(req.params.id));
   const sections = (serializePage(page).sections ?? []) as Array<Record<string, unknown> & { id: string; type: string }>;
-  res.set('Cache-Control', 'no-store').json(await renderCanvas(sections, { cmsOrigin: requestOrigin(req) }));
+  res.set('Cache-Control', 'no-store').json(await renderCanvas(sections, { cmsOrigin: requestOrigin(req), shell: canvasShell(page) }));
 }));
 
 const canvasRenderSchema = yup.object({
@@ -264,7 +266,7 @@ pagesRouter.post('/:id/canvas/render', requireFeature('pages.liveEditor'), ah(as
   const body = await validate(canvasRenderSchema, req.body);
   const sections = canvasSections(body.sections, page.sections as unknown[]);
   res.set('Cache-Control', 'no-store').json(
-    await renderCanvas(sections, { cmsOrigin: requestOrigin(req), ...(body.firstHeroId !== undefined ? { firstHeroId: body.firstHeroId } : {}) }),
+    await renderCanvas(sections, { cmsOrigin: requestOrigin(req), shell: canvasShell(page), ...(body.firstHeroId !== undefined ? { firstHeroId: body.firstHeroId } : {}) }),
   );
 }));
 

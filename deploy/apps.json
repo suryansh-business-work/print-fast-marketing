@@ -145,7 +145,9 @@
         "CMS_SMTP_PORT=587",
         "CMS_SMTP_USER=marketing@print-fast.com",
         "CMS_SMTP_PASS=@secret:CMS_SMTP_PASS",
-        "CMS_SMTP_FROM_NAME=PrintFast"
+        "CMS_SMTP_FROM_NAME=PrintFast",
+        "CMS_SERVER_IPV4=31.220.49.107",
+        "CMS_DOMAIN_SYNC_TOKEN=@hostfile:/etc/pf/domain-sync.token"
       ]
     }
   ],

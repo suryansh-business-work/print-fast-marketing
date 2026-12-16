@@ -17,6 +17,9 @@ export interface CanvasSectionDto {
 export interface CanvasPayload {
   /** Stylesheet <link>/<style> tags with absolute URLs. */
   head: string;
+  /** Classes of the site's <html> and <body>, e.g. the theme's font and colour utilities. */
+  htmlClass?: string;
+  bodyClass?: string;
   sections: CanvasSectionDto[];
 }
 

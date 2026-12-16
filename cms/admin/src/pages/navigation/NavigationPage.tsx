@@ -1,3 +1,4 @@
+import { useSite } from '../../features/SiteContext';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Controller, useForm, type Resolver } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
@@ -302,7 +303,8 @@ type EditTarget = { parent: number | null; index: number | null } | null;
 
 export default function NavigationPage() {
   const notify = useNotify();
-  const [site, setSite] = useState<Site>('main');
+  // The website comes from the top-bar switcher; the toggle below changes it too.
+  const { site, setSite } = useSite();
   const [menus, setMenus] = useState<NavMenu[] | null>(null);
   const [saved, setSaved] = useState<string>('');
   const [seoEnabled, setSeoEnabled] = useState(true);
@@ -361,6 +363,11 @@ export default function NavigationPage() {
   const menu = menus?.[selected] ?? null;
 
   const updateMenu = (fn: (m: NavMenu) => NavMenu) => setMenus((all) => (all ? all.map((m, i) => (i === selected ? fn(m) : m)) : all));
+  /** Changing a menu's links means it should show on the site: a menu that is Off is switched on. */
+  const changeLinks = (fn: (m: NavMenu) => NavMenu) => {
+    if (menu && !menu.enabled) notify(`"${menu.label}" is now switched on, so these links show on the website once you save.`, 'info');
+    updateMenu((m) => ({ ...fn(m), enabled: true }));
+  };
 
   const save = async () => {
     if (!menus) return;
@@ -370,7 +377,8 @@ export default function NavigationPage() {
       const r = await api.put<SiteResponse>(`/navigation/${site}`, { menus });
       setMenus(r.menus);
       setSaved(JSON.stringify(r.menus));
-      notify('Menus saved. The websites show them within a minute.');
+      const on = r.menus.filter((m) => m.enabled && m.items.length).length;
+      notify(on ? 'Menus saved and live on the website now.' : 'Menus saved. All menus are Off, so the website keeps its built-in menus.', on ? 'success' : 'warning');
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -418,7 +426,7 @@ export default function NavigationPage() {
   const onSaveItem = (v: ItemValues) => {
     if (!edit) return;
     const clean = { label: v.label.trim(), href: v.href.trim(), newTab: v.newTab, description: v.description.trim(), icon: v.icon.trim() };
-    updateMenu((m) => {
+    changeLinks((m) => {
       const items = m.items.map((i) => ({ ...i, children: [...i.children] }));
       if (edit.parent === null) {
         if (edit.index === null) items.push({ id: newId(), children: [], ...clean });
@@ -435,7 +443,7 @@ export default function NavigationPage() {
 
   const onDelete = () => {
     if (!remove) return;
-    updateMenu((m) => {
+    changeLinks((m) => {
       if (remove.parent === null) return { ...m, items: m.items.filter((_, i) => i !== remove.index) };
       return { ...m, items: m.items.map((it, i) => (i === remove.parent ? { ...it, children: it.children.filter((_, j) => j !== remove.index) } : it)) };
     });
@@ -469,7 +477,7 @@ export default function NavigationPage() {
         <Alert severity="info">
           A menu switched on here replaces the site&apos;s built-in menu on every page the CMS serves: built-in pages, pages built in the CMS and the blog. The new links copy the site&apos;s own link styles.
           Pages the CMS does not serve keep the built-in menu: when the CMS is unavailable, or for addresses not listed in the site&apos;s sitemap (such as the 404 page).
-          {!seoEnabled && ' SEO & GEO is off, so built-in pages are passed through the CMS only while a menu of that site is switched on.'} Changes show within a minute.
+          {!seoEnabled && ' SEO & GEO is off, so built-in pages are passed through the CMS only while a menu of that site is switched on.'} Saved changes are live at once.
         </Alert>
         {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
       </Stack>
@@ -564,8 +572,8 @@ export default function NavigationPage() {
                                   label={item.label}
                                   first={i === 0}
                                   last={i === menu.items.length - 1}
-                                  onUp={() => updateMenu((m) => ({ ...m, items: move(m.items, i, -1) }))}
-                                  onDown={() => updateMenu((m) => ({ ...m, items: move(m.items, i, 1) }))}
+                                  onUp={() => changeLinks((m) => ({ ...m, items: move(m.items, i, -1) }))}
+                                  onDown={() => changeLinks((m) => ({ ...m, items: move(m.items, i, 1) }))}
                                   onEdit={() => setEdit({ parent: null, index: i })}
                                   onDelete={() => setRemove({ parent: null, index: i })}
                                   onAddChild={menu.supportsChildren ? () => setEdit({ parent: i, index: null }) : undefined}
@@ -588,8 +596,8 @@ export default function NavigationPage() {
                                         label={c.label}
                                         first={j === 0}
                                         last={j === item.children.length - 1}
-                                        onUp={() => updateMenu((m) => ({ ...m, items: m.items.map((it, k) => (k === i ? { ...it, children: move(it.children, j, -1) } : it)) }))}
-                                        onDown={() => updateMenu((m) => ({ ...m, items: m.items.map((it, k) => (k === i ? { ...it, children: move(it.children, j, 1) } : it)) }))}
+                                        onUp={() => changeLinks((m) => ({ ...m, items: m.items.map((it, k) => (k === i ? { ...it, children: move(it.children, j, -1) } : it)) }))}
+                                        onDown={() => changeLinks((m) => ({ ...m, items: m.items.map((it, k) => (k === i ? { ...it, children: move(it.children, j, 1) } : it)) }))}
                                         onEdit={() => setEdit({ parent: i, index: j })}
                                         onDelete={() => setRemove({ parent: i, index: j })}
                                       />

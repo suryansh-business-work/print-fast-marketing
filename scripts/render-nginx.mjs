@@ -140,6 +140,13 @@ location / {
     error_page 404 500 502 504 = @pf_static;
 }
 
+# Web fonts may be used from the other site and the CMS editor (another origin), which
+# browsers only allow with CORS. Regex location: must stay above the generic one below.
+location ~* "\\.(woff2?|ttf|otf|eot)$" {
+${staticProxy(app)}
+    add_header Access-Control-Allow-Origin "*" always;
+}
+
 # Other files never come from the CMS here.
 location ~* "\\.[a-z0-9]{1,8}$" {
 ${staticProxy(app)}
