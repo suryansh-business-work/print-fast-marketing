@@ -25,6 +25,7 @@ import {
   setCache,
   socialLinks,
   tagPath,
+  blogPrefs,
 } from '../lib/blog';
 
 const slug = safeDecode(Astro.params.slug ?? '').toLowerCase();
@@ -38,7 +39,7 @@ let state: 'ok' | 'not-found' | 'unavailable' = 'ok';
 try {
   const data = await getPost(slug);
   post = data.post;
-  related = (data.related ?? []).filter((p) => p.slug !== slug).slice(0, 3);
+  related = (data.related ?? []).filter((p) => p.slug !== slug).slice(0, blogPrefs().relatedPosts);
   previous = data.previous ?? null;
   next = data.next ?? null;
 } catch (err) {
@@ -182,7 +183,7 @@ const schema = post
                     Updated <time datetime={post.updatedAt}>{updatedLabel}</time>
                   </li>
                 )}
-                {post.readingMinutes > 0 && (
+                {blogPrefs().showReadingTime && post.readingMinutes > 0 && (
                   <li class="inline-flex items-center gap-2">
                     <i class="fa-solid fa-clock text-brand-600" aria-hidden="true"></i> {post.readingMinutes} min read
                   </li>

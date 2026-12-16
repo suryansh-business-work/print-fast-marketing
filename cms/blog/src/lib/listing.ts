@@ -15,7 +15,7 @@ import {
   type Post,
   type Tag,
 } from './cms';
-import { PAGE_SIZE, readPage, setCache } from './blog';
+import { pageSize, readPage, setCache } from './blog';
 
 export type ListingState = 'ok' | 'empty' | 'out-of-range' | 'unavailable';
 
@@ -77,7 +77,7 @@ export async function loadListing(Astro: AstroGlobal, query: ListingQuery): Prom
   const page = readPage(Astro.url);
   const { leadCount = 0, withSidebar = false, ...filters } = query;
   const [postsResult, categoriesResult] = await Promise.allSettled([
-    listPosts({ ...filters, page, limit: PAGE_SIZE }),
+    listPosts({ ...filters, page, limit: pageSize() }),
     getCategories(),
   ]);
 
@@ -97,7 +97,7 @@ export async function loadListing(Astro: AstroGlobal, query: ListingQuery): Prom
   }
 
   const { items, total } = postsResult.value;
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize()));
 
   if (items.length === 0) {
     const outOfRange = total > 0 && page > totalPages;

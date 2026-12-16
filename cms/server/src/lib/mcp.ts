@@ -24,12 +24,15 @@ class ApiError extends Error {
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-async function call(token: string, method: string, path: string, body?: unknown | FormData): Promise<Json> {
+async function call(token: string, method: string, path: string, body?: unknown | FormData, extraHeaders: Record<string, string> = {}): Promise<Json> {
   const isForm = body instanceof FormData;
   const res = await fetch(API + path, {
     method,
     headers: {
       authorization: `Bearer ${token}`,
+      // Revision history credits these changes to "MCP" (middleware/auth.ts).
+      'x-pf-via': 'mcp',
+      ...extraHeaders,
       ...(body !== undefined && !isForm ? { 'content-type': 'application/json' } : {}),
     },
     body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
@@ -584,6 +587,184 @@ export function buildMcpServer(token: string) {
   tool('get_submission', { title: 'Get a form submission', description: 'One form submission with all its fields.', readOnly: true }, { id: z.string() }, async (a) =>
     ok(await call(t, 'GET', `/submissions/${encodeURIComponent(a.id)}`)),
   );
+
+  // --- version history (pages and posts) --------------------------------------------
+  const revisionNote = 'The newest 20 versions are kept. "via" says who saved each one: admin (a person signed in), mcp (an AI app like this one), api (a personal API token); "editor" says which editor (legacy, live, ai, restore, json-import, import).';
+
+  tool('list_page_revisions', { title: 'Page version history', description: 'Saved versions of a page, newest first: who changed it, how (person, MCP app or API) and what changed. ' + revisionNote, readOnly: true }, { id: z.string().describe('Page id') }, async (a) => {
+    const data = await call(t, 'GET', `/pages/${encodeURIComponent(a.id)}/revisions`);
+    return ok({
+      ...data,
+      items: data.items.map((r: Json) => ({ ...r, previewUrl: `${config.publicUrl}/admin/preview/${a.id}?rev=${r.id}` })),
+    });
+  });
+
+  tool('get_page_revision', { title: 'Get a page version', description: 'One saved version of a page with its full content (title, SEO and sections).', readOnly: true }, {
+    id: z.string().describe('Page id'),
+    revision: z.string().describe('Revision id from list_page_revisions'),
+  }, async (a) => {
+    const { revision } = await call(t, 'GET', `/pages/${encodeURIComponent(a.id)}/revisions/${encodeURIComponent(a.revision)}`);
+    return ok({ ...revision, snapshot: slimPage(revision.snapshot ?? {}), previewUrl: `${config.publicUrl}/admin/preview/${a.id}?rev=${revision.id}` });
+  });
+
+  tool('restore_page_revision', { title: 'Restore a page version', description: 'Put back the content (title, SEO, sections) of an earlier version. The address and published status stay; the restore is saved as a new version. Confirm with the user first.' }, {
+    id: z.string().describe('Page id'),
+    revision: z.string().describe('Revision id from list_page_revisions'),
+  }, async (a) => {
+    const data = await call(t, 'POST', `/pages/${encodeURIComponent(a.id)}/revisions/${encodeURIComponent(a.revision)}/restore`);
+    return ok({ ...slimPage(data.page), ...pageLinks(data.page) }, `Version ${data.restoredVersion} restored.`);
+  });
+
+  tool('section_preview_url', { title: 'Live view of one section', description: 'A link that shows one section of a page (inside the site header and footer), as saved now or in an earlier version. Only signed-in admins can open it.', readOnly: true }, {
+    id: z.string().describe('Page id'),
+    section: z.string().describe('Section id'),
+    revision: z.string().optional().describe('Revision id; omit for the current saved page'),
+  }, async (a) => {
+    const page = await getPage(t, a.id);
+    if (!(page.sections ?? []).some((s: Json) => s.id === a.section) && !a.revision) throw new Error('That section is not on this page');
+    return ok({ url: `${config.publicUrl}/admin/preview/${a.id}?section=${encodeURIComponent(a.section)}${a.revision ? `&rev=${encodeURIComponent(a.revision)}` : ''}` });
+  });
+
+  tool('list_post_revisions', { title: 'Blog post version history', description: 'Saved versions of a blog post, newest first, with who changed it and how. ' + revisionNote, readOnly: true }, { id: z.string().describe('Post id') }, async (a) =>
+    ok(await call(t, 'GET', `/posts/${encodeURIComponent(a.id)}/revisions`)),
+  );
+
+  tool('get_post_revision', { title: 'Get a blog post version', description: 'One saved version of a blog post with its full content.', readOnly: true }, {
+    id: z.string().describe('Post id'),
+    revision: z.string(),
+  }, async (a) => ok(await call(t, 'GET', `/posts/${encodeURIComponent(a.id)}/revisions/${encodeURIComponent(a.revision)}`)));
+
+  tool('restore_post_revision', { title: 'Restore a blog post version', description: 'Put back the content of an earlier version of a post. Whether it is published stays; the restore is saved as a new version. Confirm with the user first.' }, {
+    id: z.string().describe('Post id'),
+    revision: z.string(),
+  }, async (a) => {
+    const data = await call(t, 'POST', `/posts/${encodeURIComponent(a.id)}/revisions/${encodeURIComponent(a.revision)}/restore`);
+    return ok(data.post, `Version ${data.restoredVersion} restored.`);
+  });
+
+  // --- page JSON import / export -------------------------------------------------------
+  tool('export_page_json', { title: 'Export a page as JSON', description: 'The page (title, SEO and sections) in the CMS JSON export format, to copy it to another page or keep a backup.', readOnly: true }, { id: z.string() }, async (a) =>
+    ok(await call(t, 'GET', `/pages/${encodeURIComponent(a.id)}/export`)),
+  );
+
+  tool('import_page_json', { title: 'Import a page from JSON', description: 'Create a new draft page from a JSON export (export_page_json), or replace the content of an existing page with it (targetId). Replacing keeps that page\'s address and status. Confirm with the user before replacing.' }, {
+    data: z.record(z.any()).describe('The export file object ({format, page}) or just its "page" object'),
+    targetId: z.string().optional().describe('Page id whose content to replace; omit to create a new page'),
+    publish: z.boolean().optional().describe('For a new page: publish right away'),
+  }, async (a) => {
+    const data = await call(t, 'POST', '/pages/import-json', a);
+    return ok({ ...slimPage(data.page), ...pageLinks(data.page) }, a.targetId ? 'Page content replaced.' : 'Imported as a new page.');
+  });
+
+  // --- feature switches ----------------------------------------------------------------
+  tool('feature_switches', { title: 'Which CMS features are on', description: 'Features the site owner switched on or off (Settings → Advanced). Tools for a switched-off feature answer 403. Switches can only be changed in the admin portal.', readOnly: true }, {}, async () =>
+    ok(await call(t, 'GET', '/features')),
+  );
+
+  // --- OpenAI writing (needs a tested OpenAI key in Settings → OpenAI) ------------------
+  tool('ai_status', { title: 'Is OpenAI writing available', description: 'Whether the site owner connected and tested an OpenAI key, so ai_write_blog_post and ai_edit_page work.', readOnly: true }, {}, async () =>
+    ok(await call(t, 'GET', '/ai/status')),
+  );
+
+  tool('ai_write_blog_post', { title: 'Write a blog post with OpenAI', description: 'Have the site\'s own OpenAI connection draft a full blog post (title, excerpt, HTML content, tags, categories, SEO). With create=true it is saved as a draft post; otherwise only returned.' }, {
+    prompt: z.string().min(5).max(4000),
+    tone: z.string().max(80).optional(),
+    length: z.enum(['short', 'medium', 'long']).optional(),
+    keywords: z.array(z.string().max(80)).max(20).optional(),
+    create: z.boolean().default(false).describe('Save the draft as a new unpublished post'),
+  }, async ({ create, ...a }) => {
+    const { draft } = await call(t, 'POST', '/ai/blog', a);
+    if (!create) return ok(draft, 'Draft only, not saved. Call again with create=true, or create_post with it.');
+    const post = (await call(t, 'POST', '/posts', { ...draft, status: 'draft' }, { 'x-pf-editor': 'ai' })).post;
+    return ok(post, 'Saved as a draft post.');
+  });
+
+  tool('ai_edit_page', { title: 'Edit a page with OpenAI', description: 'Have the site\'s own OpenAI connection change a page (or one section) from an instruction. With apply=true the result is saved (history shows it as an AI edit); otherwise the proposed sections are returned.' }, {
+    id: z.string().describe('Page id'),
+    prompt: z.string().min(3).max(4000),
+    sectionId: z.string().optional().describe('Only change this section'),
+    apply: z.boolean().default(false),
+  }, async (a) => {
+    const page = await getPage(t, a.id);
+    const result = await call(t, 'POST', '/ai/page', { prompt: a.prompt, sectionId: a.sectionId, page: { ...pageBody(page) } });
+    if (!a.apply) return ok({ summary: result.summary, changedSectionIds: result.changedSectionIds, proposed: slimPage(result.page) }, 'Proposal only, not saved. Call again with apply=true to save it.');
+    const saved = await call(t, 'PUT', `/pages/${encodeURIComponent(page.id)}`, { ...pageBody(page), ...result.page }, { 'x-pf-editor': 'ai' });
+    return ok({ ...slimPage(saved.page), ...pageLinks(saved.page), summary: result.summary }, 'Saved.');
+  });
+
+  // --- navigation menus --------------------------------------------------------------------
+  const site = z.enum(SITES);
+  tool('get_navigation', { title: 'Website menus', description: 'Header (primary, desktop and mobile) and footer menus of a site as managed in the CMS. A menu only replaces the built-in one when enabled is true.', readOnly: true }, { site }, async (a) =>
+    ok(await call(t, 'GET', `/navigation/${a.site}`)),
+  );
+  tool('import_navigation', { title: 'Read menus from the live site', description: 'Parse the menus currently on the live website, to start editing from them. Not saved: pass the result to update_navigation.', readOnly: true }, { site }, async (a) =>
+    ok(await call(t, 'POST', `/navigation/${a.site}/import`)),
+  );
+  tool('update_navigation', { title: 'Save website menus', description: 'Replace the menus of a site. Items: {label, href, newTab, children[]}. Set enabled=true on a menu to make it replace the built-in one on every page. Confirm with the user first.' }, {
+    site,
+    menus: z.array(z.record(z.any())).describe('Menus in the shape get_navigation returns'),
+  }, async (a) => ok(await call(t, 'PUT', `/navigation/${a.site}`, { menus: a.menus }), 'Saved.'));
+
+  // --- redirects ---------------------------------------------------------------------------
+  tool('list_redirects', { title: 'List redirects', description: 'URL redirects (301/302/307/308) with hit counts.', readOnly: true }, {}, async () => ok(await call(t, 'GET', '/redirects')));
+  tool('create_redirect', { title: 'Add a redirect', description: 'Send an old address to a new one. from: path (trailing * = wildcard); to: path or URL (* = matched rest).' }, {
+    from: z.string(), to: z.string(), type: z.union([z.literal(301), z.literal(302), z.literal(307), z.literal(308)]).default(301),
+    site: z.enum(['main', 'shop', 'all']).default('all'), enabled: z.boolean().default(true), note: z.string().max(300).optional(),
+  }, async (a) => ok(await call(t, 'POST', '/redirects', a)));
+  tool('update_redirect', { title: 'Change a redirect', description: 'Change a redirect; send all fields.' }, {
+    id: z.string(), from: z.string(), to: z.string(), type: z.union([z.literal(301), z.literal(302), z.literal(307), z.literal(308)]),
+    site: z.enum(['main', 'shop', 'all']), enabled: z.boolean(), note: z.string().max(300).optional(),
+  }, async ({ id, ...a }) => ok(await call(t, 'PUT', `/redirects/${encodeURIComponent(id)}`, a)));
+  tool('delete_redirect', { title: 'Delete a redirect', description: 'Remove a redirect. Confirm with the user first.', destructive: true }, { id: z.string() }, async (a) =>
+    ok(await call(t, 'DELETE', `/redirects/${encodeURIComponent(a.id)}`)),
+  );
+  tool('test_redirect', { title: 'Test an address against the redirects', description: 'Which redirect(s) an address would follow and where it ends.', readOnly: true }, {
+    url: z.string(), site: z.enum(SITES).optional(),
+  }, async (a) => ok(await call(t, 'POST', '/redirects/test', a)));
+
+  // --- robots.txt & sitemap ------------------------------------------------------------------
+  tool('get_site_files', { title: 'robots.txt and sitemap settings', description: 'How robots.txt (generated or custom) and the sitemap (path, what it includes) are set up per site, with their public URLs.', readOnly: true }, {}, async () =>
+    ok(await call(t, 'GET', '/site-files')),
+  );
+  tool('update_site_files', { title: 'Change robots.txt or sitemap settings', description: 'Pass only the parts to change ({robots: {main: {mode, custom}}, sitemap: {main: {enabled, path, include, exclude, ...}}}); they are merged into the current settings. Confirm with the user first.' }, {
+    changes: z.record(z.any()),
+  }, async (a) => {
+    const { files } = await call(t, 'GET', '/site-files');
+    return ok(await call(t, 'PUT', '/site-files', deepMerge(files, a.changes)), 'Saved.');
+  });
+  tool('preview_robots_txt', { title: 'Preview robots.txt', description: 'The robots.txt a site serves now.', readOnly: true }, { site }, async (a) => {
+    const { files } = await call(t, 'GET', '/site-files');
+    return ok(await call(t, 'POST', '/site-files/robots/preview', { site: a.site, files }));
+  });
+  tool('preview_sitemap', { title: 'Preview the sitemap', description: 'The sitemap XML a site serves at its configured path.', readOnly: true }, { site }, async (a) => {
+    const { files } = await call(t, 'GET', '/site-files');
+    return ok(await call(t, 'POST', '/site-files/sitemap/preview', { site: a.site, files }));
+  });
+
+  // --- domains & DNS ---------------------------------------------------------------------------
+  tool('list_domains', { title: 'Domains & DNS', description: 'Domains the websites answer on, the A records they need (server IP) and whether Cloudflare is connected.', readOnly: true }, {}, async () =>
+    ok(await call(t, 'GET', '/domains')),
+  );
+  tool('check_domain_dns', { title: 'Check a domain\'s DNS', description: 'Resolve A/AAAA/CNAME on several public resolvers, compare with the server IP, check HTTPS and mail records (MX, SPF, DMARC).', readOnly: true }, {
+    host: z.string().describe('e.g. print-fast.com'),
+  }, async (a) => ok(await call(t, 'POST', '/domains/check', a)));
+  tool('add_domain', { title: 'Add a domain', description: 'Register a domain in the CMS (which site it serves). A new domain also needs a server vhost and certificate at the next deploy.' }, {
+    host: z.string(), site: z.enum(['main', 'shop', 'blog', 'redirect']), redirectTo: z.string().optional(), primary: z.boolean().optional(), notes: z.string().optional(),
+  }, async (a) => ok(await call(t, 'POST', '/domains', a)));
+  tool('set_domain_a_record', { title: 'Create or update the A record (Cloudflare)', description: 'Point a domain at the server by creating/updating its A (and AAAA) record through the connected Cloudflare account. Confirm with the user first: this changes live DNS.' }, {
+    id: z.string().describe('Domain id from list_domains'), proxied: z.boolean().default(false), ttl: z.number().int().optional(),
+  }, async ({ id, ...a }) => ok(await call(t, 'POST', `/domains/${encodeURIComponent(id)}/a-record`, a)));
+
+  // --- site preferences ------------------------------------------------------------------------
+  tool('get_preferences', { title: 'Site preferences', description: 'Language/time zone, blog reading options, RSS, upload rules, maintenance mode and security settings.', readOnly: true }, {}, async () =>
+    ok(await call(t, 'GET', '/preferences')),
+  );
+  tool('update_preferences', { title: 'Change site preferences', description: 'Pass only the parts to change; merged into the current preferences. Turning on maintenance mode takes the websites offline for visitors: confirm with the user first.' }, {
+    changes: z.record(z.any()),
+  }, async (a) => {
+    const { preferences } = await call(t, 'GET', '/preferences');
+    return ok(await call(t, 'PUT', '/preferences', deepMerge(preferences, a.changes)), 'Saved.');
+  });
 
   return server;
 }

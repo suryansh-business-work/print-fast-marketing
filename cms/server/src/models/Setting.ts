@@ -22,6 +22,25 @@ const schema = new Schema(
     seo: { type: Schema.Types.Mixed, default: null },
     /** lib/seoSchema.ts trackingSchema; validated on save. */
     tracking: { type: Schema.Types.Mixed, default: null },
+    /** lib/features.ts: { 'pages.liveEditor': false, ... }; missing keys are on. */
+    features: { type: Schema.Types.Mixed, default: null },
+    /** Settings → Advanced. passwordHash empty = the default password (lib/features.ts). */
+    advanced: {
+      passwordHash: { type: String, default: '' },
+      changedAt: { type: Date, default: null },
+    },
+    /** OpenAI connection (lib/ai.ts). The key is AES-256-GCM encrypted. */
+    openai: { type: Schema.Types.Mixed, default: null },
+    /** Header / footer menus (lib/navigation.ts). */
+    navigation: { type: Schema.Types.Mixed, default: null },
+    /** Domains & DNS (lib/domains.ts). */
+    domains: { type: Schema.Types.Mixed, default: null },
+    /** robots.txt / sitemap.xml files and paths (lib/siteFiles.ts). */
+    siteFiles: { type: Schema.Types.Mixed, default: null },
+    /** Redirects (lib/redirects.ts). */
+    redirects: { type: Schema.Types.Mixed, default: null },
+    /** Site-wide CMS preferences: locale, blog, maintenance, security (lib/preferences.ts). */
+    preferences: { type: Schema.Types.Mixed, default: null },
   },
   { timestamps: true },
 );

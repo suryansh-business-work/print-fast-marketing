@@ -6,7 +6,7 @@ import PostCard from '../../components/PostCard.astro';
 import SearchForm from '../../components/SearchForm.astro';
 import { getCategories, getTags, listPosts, type Category, type Post, type Tag } from '../../lib/cms';
 import { loadListing, type ListingData } from '../../lib/listing';
-import { PAGE_SIZE, absolute, blogHome, categoryPath, plural, searchPath, setCache, tagPath } from '../../lib/blog';
+import { pageSize, absolute, blogHome, categoryPath, plural, searchPath, setCache, tagPath } from '../../lib/blog';
 
 const q = (Astro.url.searchParams.get('q') ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
 
@@ -53,7 +53,7 @@ const pill =
     basePath={searchPath()}
     params={{ q }}
     breadcrumbs={breadcrumbs}
-    gridTitle={data.totalPages > 1 ? `Results ${(data.page - 1) * PAGE_SIZE + 1}–${(data.page - 1) * PAGE_SIZE + data.posts.length}` : 'Results'}
+    gridTitle={data.totalPages > 1 ? `Results ${(data.page - 1) * pageSize() + 1}–${(data.page - 1) * pageSize() + data.posts.length}` : 'Results'}
     query={q}
     showCategoryBar={false}
     emptyTitle={`Nothing matches “${q}”`}

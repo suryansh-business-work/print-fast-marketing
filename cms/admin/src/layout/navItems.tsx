@@ -7,6 +7,7 @@ import WebOutlinedIcon from '@mui/icons-material/WebOutlined';
 import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
 import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
+import MenuOpenOutlinedIcon from '@mui/icons-material/MenuOpenOutlined';
 import type { Permission } from '../types';
 
 export interface NavLinkItem {
@@ -15,6 +16,8 @@ export interface NavLinkItem {
   icon: React.ReactNode;
   /** Visible when the user has any of these; omitted = everyone. */
   any?: Permission[];
+  /** Hidden when this feature switch (Settings → Advanced) is off. */
+  feature?: string;
   end?: boolean;
 }
 
@@ -38,13 +41,14 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Blog',
     icon: <ArticleOutlinedIcon />,
     children: [
-      { label: 'Posts', to: '/posts', icon: <DescriptionOutlinedIcon />, any: ['blogs'] },
-      { label: 'Categories & tags', to: '/taxonomies', icon: <LocalOfferOutlinedIcon />, any: ['blogs'] },
-      { label: 'Authors', to: '/authors', icon: <PeopleOutlineIcon />, any: ['blogs'] },
+      { label: 'Posts', to: '/posts', icon: <DescriptionOutlinedIcon />, any: ['blogs'], feature: 'blog.posts' },
+      { label: 'Categories & tags', to: '/taxonomies', icon: <LocalOfferOutlinedIcon />, any: ['blogs'], feature: 'blog.taxonomies' },
+      { label: 'Authors', to: '/authors', icon: <PeopleOutlineIcon />, any: ['blogs'], feature: 'blog.authors' },
     ],
   },
-  { label: 'Pages', to: '/pages', icon: <WebOutlinedIcon />, any: ['pages'] },
-  { label: 'Form submissions', to: '/submissions', icon: <InboxOutlinedIcon />, any: ['forms'] },
-  { label: 'Media library', to: '/media', icon: <PhotoLibraryOutlinedIcon />, any: ['blogs', 'pages', 'settings'] },
+  { label: 'Pages', to: '/pages', icon: <WebOutlinedIcon />, any: ['pages'], feature: 'pages' },
+  { label: 'Navigation', to: '/navigation', icon: <MenuOpenOutlinedIcon />, any: ['pages', 'settings'], feature: 'navigation' },
+  { label: 'Form submissions', to: '/submissions', icon: <InboxOutlinedIcon />, any: ['forms'], feature: 'forms' },
+  { label: 'Media library', to: '/media', icon: <PhotoLibraryOutlinedIcon />, any: ['blogs', 'pages', 'settings'], feature: 'media' },
   { label: 'Settings', to: '/settings', icon: <SettingsOutlinedIcon />, any: ['settings', 'admins'] },
 ];

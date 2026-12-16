@@ -25,6 +25,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import KeyboardDoubleArrowLeftIcon from '@mui/icons-material/KeyboardDoubleArrowLeft';
 import KeyboardDoubleArrowRightIcon from '@mui/icons-material/KeyboardDoubleArrowRight';
 import { useAuth } from '../auth/AuthContext';
+import { useFeatures } from '../features/FeaturesContext';
 import Logo from '../components/Logo';
 import { brand } from '../theme';
 import { isGroup, NAV_ITEMS, type NavGroupItem, type NavItem, type NavLinkItem } from './navItems';
@@ -203,6 +204,7 @@ function GroupFlyout({ group, active, onNavigate }: { group: NavGroupItem; activ
 
 export default function Sidebar({ onNavigate, collapsed = false, onToggleCollapse }: SidebarProps) {
   const { can } = useAuth();
+  const { on } = useFeatures();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [query, setQuery] = useState('');
@@ -211,13 +213,14 @@ export default function Sidebar({ onNavigate, collapsed = false, onToggleCollaps
 
   // Permissions are per link; a group shows when any child is visible.
   const allowed = useMemo(() => {
-    const ok = (i: NavLinkItem) => !i.any || i.any.some(can);
+    // Feature switches (Settings → Advanced) hide links the same way.
+    const ok = (i: NavLinkItem) => (!i.any || i.any.some(can)) && (!i.feature || on(i.feature));
     return NAV_ITEMS.flatMap<NavItem>((item) => {
       if (!isGroup(item)) return ok(item) ? [item] : [];
       const children = item.children.filter(ok);
       return children.length ? [{ ...item, children }] : [];
     });
-  }, [can]);
+  }, [can, on]);
 
   const needle = collapsed ? '' : query.trim().toLowerCase();
   const items = useMemo(() => {

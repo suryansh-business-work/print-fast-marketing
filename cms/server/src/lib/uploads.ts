@@ -42,6 +42,7 @@ export const uniqueFilename = (originalName: string, mime: string) =>
 export function storeImage(buf: Buffer, originalName: string) {
   const mime = sniffImage(buf);
   if (!mime) throw new HttpError(415, 'Only JPG, PNG, WebP, GIF or AVIF images are allowed');
+  checkUploadPolicy('image', buf.length);
   const filename = uniqueFilename(originalName, mime);
   fs.writeFileSync(path.join(config.uploadsDir, filename), buf);
   return { filename, mime, size: buf.length };
@@ -82,6 +83,18 @@ export function dirUsage(dir: string): { count: number; bytes: number } {
 // Media library: images, audio, video and PDF, each identified by magic bytes.
 // ---------------------------------------------------------------------------
 export type MediaKind = 'image' | 'audio' | 'video' | 'document';
+
+/** Settings → Site preferences → Media (lib/preferences.ts sets it). 0 / null = built-in limits. */
+export const uploadPolicy: { maxBytes: number; kinds: MediaKind[] | null } = { maxBytes: 0, kinds: null };
+
+function checkUploadPolicy(kind: MediaKind, size: number) {
+  if (uploadPolicy.kinds && !uploadPolicy.kinds.includes(kind)) {
+    throw new HttpError(415, `Uploading ${kind} files is switched off in Settings → Site preferences`);
+  }
+  if (uploadPolicy.maxBytes && size > uploadPolicy.maxBytes) {
+    throw new HttpError(413, `Files can be up to ${Math.round(uploadPolicy.maxBytes / 1048576)} MB (Settings → Site preferences)`);
+  }
+}
 
 export const MEDIA_TYPES: Record<string, { ext: string; kind: MediaKind; maxBytes: number }> = {
   'image/jpeg': { ext: 'jpg', kind: 'image', maxBytes: 10 * 1024 * 1024 },
@@ -147,6 +160,7 @@ export function storeUpload(tempPath: string, originalName: string, opts: { imag
           : 'Use an image (JPG, PNG, WebP, GIF, AVIF), audio (MP3, WAV, OGG, FLAC, M4A), video (MP4, WebM, MOV) or PDF',
       );
     }
+    checkUploadPolicy(type.kind, size);
     if (size > type.maxBytes) {
       throw new HttpError(413, `${type.kind[0].toUpperCase()}${type.kind.slice(1)} files can be up to ${Math.round(type.maxBytes / 1048576)} MB`);
     }

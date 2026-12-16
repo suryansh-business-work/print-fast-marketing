@@ -3,6 +3,7 @@ import { config } from '../config.js';
 import { serializePage, type PageDoc } from '../models/Page.js';
 import { compose, fetchOriginal, originUrl } from './siteShell.js';
 import { applySeo } from './seo.js';
+import { applyNavigation } from './navigation.js';
 import { pickSeo } from './seoSchema.js';
 import { videoEmbedUrl, type SiteKey } from './pageSchema.js';
 
@@ -41,6 +42,73 @@ async function renderFragment(sections: Section[]): Promise<{ head: string; bloc
   } finally {
     parked.delete(token);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Live editor (GrapesJS) canvas: every section rendered on its own, builder
+// sections with data-pf-field markers so the editor can map edits back to the
+// typed fields. The live site never gets these markers (no `editor` flag).
+// ---------------------------------------------------------------------------
+export interface CanvasSection {
+  id: string;
+  type: string;
+  hidden: boolean;
+  locked: boolean;
+  label: string;
+  html: string;
+}
+
+const TYPE_LABELS: Record<string, string> = {
+  hero: 'Hero',
+  richText: 'Text',
+  imageText: 'Image & text',
+  cards: 'Cards',
+  stats: 'Stats',
+  cta: 'Call to action',
+  faq: 'FAQ',
+  gallery: 'Gallery',
+  video: 'Video',
+  html: 'Custom HTML',
+};
+
+const canvasLabel = (s: Section) =>
+  String((s.type === 'html' ? s.label : s.heading) ?? '').trim() || TYPE_LABELS[s.type] || s.type;
+
+/**
+ * Sections for the live editor canvas. `head` holds the stylesheet tags with
+ * absolute URLs (the editor's iframe has no base URL); scripts are left out.
+ * `firstHeroId`: the hero rendered as the page's big h1 hero (default: the first
+ * section, when it is a visible hero — the same rule renderPage uses).
+ */
+export async function renderCanvas(
+  sections: Section[],
+  opts: { cmsOrigin: string; firstHeroId?: string | null },
+): Promise<{ head: string; sections: CanvasSection[] }> {
+  const visible = sections.filter((s) => !s.hidden);
+  const firstHeroId = opts.firstHeroId !== undefined ? opts.firstHeroId : visible[0]?.type === 'hero' ? visible[0].id : null;
+  const builder = sections
+    .filter((s) => s.type !== 'html')
+    .map((s) => ({
+      ...s,
+      ...(s.type === 'video' ? { embedUrl: videoEmbedUrl(String(s.url ?? '')) } : {}),
+      isFirst: s.id === firstHeroId,
+      editor: true,
+    }) as Section);
+  const { head, blocks } = await renderFragment(builder);
+  const absHead = head
+    .replace(/<script[\s\S]*?<\/script>/g, '')
+    .replace(/(href|src)="\/(?!\/)/g, `$1="${opts.cmsOrigin}/`);
+  return {
+    head: absHead,
+    sections: sections.map((s) => ({
+      id: s.id,
+      type: s.type,
+      hidden: !!s.hidden,
+      locked: s.type === 'html' && !!s.locked,
+      label: canvasLabel(s),
+      html: s.type === 'html' ? String(s.html ?? '') : (blocks.get(s.id) ?? ''),
+    })),
+  };
 }
 
 export const PREVIEW_BANNER = (label: string, editUrl: string) =>
@@ -112,6 +180,8 @@ export async function renderPage(doc: PageDoc, opts: RenderOptions): Promise<str
     modifiedAt: (page as { updatedAt?: string | Date }).updatedAt ? new Date((page as { updatedAt: string | Date }).updatedAt) : null,
     preview: opts.preview || page.status !== 'published',
   });
+  // Header / footer menus managed in the CMS (Navigation).
+  html = applyNavigation(html, site, page.path);
   if (opts.preview) {
     html = html.replace(/<head([^>]*)>/i, `<head$1><base href="${config.siteOrigins[site]}/">`);
   }

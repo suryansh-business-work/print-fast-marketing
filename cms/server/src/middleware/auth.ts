@@ -9,9 +9,19 @@ declare global {
   namespace Express {
     interface Request {
       admin?: AdminUserDoc;
+      /**
+       * How this request reached the API, for revision history:
+       * 'admin' (signed-in browser), 'mcp' (an AI app over MCP), 'api' (a personal API token).
+       */
+      via?: 'admin' | 'mcp' | 'api';
+      /** For 'mcp' / 'api': the connected app or token name. */
+      viaClient?: string;
     }
   }
 }
+
+/** Set by lib/mcp.ts on its loopback API calls. */
+export const VIA_HEADER = 'x-pf-via';
 
 export async function requireAuth(req: Request, _res: Response, next: NextFunction) {
   try {
@@ -21,6 +31,9 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       const found = await resolveToken(bearer);
       if (!found) throw new HttpError(401, 'Invalid or expired token');
       req.admin = found.user;
+      // lib/mcp.ts marks its loopback calls; any other bearer call is a direct API client.
+      req.via = req.get(VIA_HEADER) === 'mcp' || found.grantKind === 'oauth' ? 'mcp' : 'api';
+      req.viaClient = found.grantName;
       return next();
     }
     const session = readSession(req.cookies?.[SESSION_COOKIE]);
@@ -30,6 +43,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       throw new HttpError(401, 'Your session has ended. Please sign in again.');
     }
     req.admin = user;
+    req.via = 'admin';
     next();
   } catch (err) {
     next(err);

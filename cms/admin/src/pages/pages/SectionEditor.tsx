@@ -30,6 +30,7 @@ import FormTextField from '../../components/FormTextField';
 import ImageField from '../../components/ImageField';
 import RichEditor from '../../components/RichEditor';
 import HtmlSectionFields from './HtmlSectionFields';
+import { AiIconButton } from '../../components/ai/AiButtons';
 import { brand } from '../../theme';
 import type { PageForm } from './pageForm';
 import { SECTION_META } from './sectionMeta';
@@ -390,9 +391,11 @@ export interface SectionEditorProps {
   onDuplicate: () => void;
   onDelete: () => void;
   canDuplicate: boolean;
+  /** Edit this section with AI (feature pages.ai); omitted for locked sections. */
+  onAi?: () => void;
 }
 
-function SectionEditor({ index, total, control, getValues, setValue, editorKey, expanded, onToggle, onMove, onDuplicate, onDelete, canDuplicate }: SectionEditorProps) {
+function SectionEditor({ index, total, control, getValues, setValue, editorKey, expanded, onToggle, onMove, onDuplicate, onDelete, canDuplicate, onAi }: SectionEditorProps) {
   const uid = useId();
   const bodyId = `${uid}-body`;
   const section = useWatch({ control, name: `sections.${index}` }) as SectionForm | undefined;
@@ -449,6 +452,7 @@ function SectionEditor({ index, total, control, getValues, setValue, editorKey, 
           </ButtonBase>
         </Typography>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, ml: 'auto' }}>
+          {onAi && <AiIconButton feature="pages.ai" label={`Edit section ${n} with AI`} onClick={onAi} />}
           <Tooltip title="Move up">
             <span>
               <IconButton aria-label={`Move section ${n} up`} disabled={index === 0} onClick={() => onMove(index - 1)}>

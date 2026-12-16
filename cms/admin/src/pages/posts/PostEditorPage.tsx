@@ -42,6 +42,8 @@ import { applyServerErrors, FORM_MODES } from '../../utils/forms';
 import AuthorPicker from './AuthorPicker';
 import CoverImageCard from './CoverImageCard';
 import SeoFieldsCard from '../../components/seo/SeoFieldsCard';
+import HistoryTools from '../../components/history/HistoryTools';
+import AiBlogButton, { type AiBlogDraft } from '../../components/ai/AiBlogButton';
 import { emptyPost, formToInput, LIMITS, POST_FIELDS, postSchema, postToForm, type PostForm } from './postForm';
 
 function SectionCard({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
@@ -76,6 +78,8 @@ export default function PostEditorPage() {
   const [saving, setSaving] = useState<PostStatus | null>(null);
   const bypassBlock = useRef(false);
   const skipLoadFor = useRef<string | null>(null);
+  // Set when an AI draft was applied: the next save is recorded as an AI edit in the history.
+  const aiEdited = useRef(false);
 
   const { control, handleSubmit, reset, resetField, setValue, setError, getValues, formState } = useForm<PostForm>({
     ...FORM_MODES,
@@ -92,6 +96,7 @@ export default function PostEditorPage() {
   // Load the post when editing.
   useEffect(() => {
     bypassBlock.current = false;
+    aiEdited.current = false;
     if (isNew) {
       setPost(null);
       setSlugEdited(false);
@@ -162,10 +167,12 @@ export default function PostEditorPage() {
         setFormError(null);
         setSaving(target);
         const payload = formToInput({ ...values, status: target });
+        const headers = { 'X-PF-Editor': aiEdited.current ? 'ai' : 'post-editor' };
         try {
           const res = isNew
-            ? await api.post<{ post: Post }>('/posts', payload)
-            : await api.put<{ post: Post }>(`/posts/${id}`, payload);
+            ? await api.post<{ post: Post }>('/posts', payload, headers)
+            : await api.put<{ post: Post }>(`/posts/${id}`, payload, headers);
+          aiEdited.current = false;
           const saved = res.post;
           setPost(saved);
           reset(postToForm(saved));
@@ -200,6 +207,25 @@ export default function PostEditorPage() {
 
   const isPublished = post?.status === 'published';
   const busy = saving !== null;
+
+  const applyAiDraft = (d: AiBlogDraft) => {
+    const opts = { shouldDirty: true, shouldValidate: formState.isSubmitted };
+    setValue('title', d.title, opts);
+    // A published post keeps its address; a new or draft post takes the suggested slug.
+    if (!isPublished && d.slug) {
+      setSlugEdited(true);
+      setValue('slug', d.slug, opts);
+    }
+    setValue('excerpt', d.excerpt, opts);
+    setValue('content', d.content, opts);
+    setValue('tags', d.tags, opts);
+    setValue('categories', d.categories, opts);
+    setValue('seoTitle', d.seoTitle, opts);
+    setValue('seoDescription', d.seoDescription, opts);
+    setEditorKey(`ai:${Date.now()}`);
+    aiEdited.current = true;
+    notify('AI draft applied. Review it, then save.');
+  };
   const actionButtons = (
     <>
       <Button
@@ -250,6 +276,23 @@ export default function PostEditorPage() {
               View live
             </Button>
           )}
+          <AiBlogButton
+            getExisting={() => ({ title: getValues('title'), content: getValues('content') })}
+            hasContent={() => !!getValues('title').trim() || !!getValues('content').replace(/<[^>]*>/g, '').trim()}
+            onApply={applyAiDraft}
+          />
+          <HistoryTools
+            entity="post"
+            id={post?.id}
+            dirty={isDirty}
+            refreshKey={post?.updatedAt}
+            onReplaced={(doc) => {
+              const next = doc as Post;
+              setPost(next);
+              reset(postToForm(next));
+              setEditorKey(`${next.id}:${next.updatedAt}`);
+            }}
+          />
           {actionButtons}
         </Box>
       </Box>

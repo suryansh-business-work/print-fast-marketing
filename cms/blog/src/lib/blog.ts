@@ -4,6 +4,25 @@ import { SITE } from '@data/site';
 import type { AuthorSocial, Post } from './cms';
 
 export const PAGE_SIZE = 12;
+
+/**
+ * Reading options from Settings → Site preferences. The CMS server, which runs this
+ * blog in-process, publishes them on globalThis.__pfBlogPrefs; on its own (astro dev)
+ * the defaults apply.
+ */
+export interface BlogPrefs {
+  postsPerPage: number;
+  relatedPosts: number;
+  showReadingTime: boolean;
+  rssEnabled: boolean;
+  rssItems: number;
+}
+export const blogPrefs = (): BlogPrefs => {
+  const fromCms = (globalThis as { __pfBlogPrefs?: () => Partial<BlogPrefs> }).__pfBlogPrefs?.() ?? {};
+  return { postsPerPage: PAGE_SIZE, relatedPosts: 3, showReadingTime: true, rssEnabled: true, rssItems: 20, ...fromCms };
+};
+/** Posts per listing page. */
+export const pageSize = () => blogPrefs().postsPerPage;
 export const BLOG_BASE = '/blog';
 export const BLOG_TITLE = 'PrintFast Blog';
 export const BLOG_DESCRIPTION =

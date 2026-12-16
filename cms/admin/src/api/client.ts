@@ -77,8 +77,10 @@ async function parse<T>(res: Response): Promise<T> {
   return undefined as T;
 }
 
-function json<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
-  const init: RequestInit = { method, headers: { Accept: 'application/json' } };
+type Headers = Record<string, string>;
+
+function json<T>(method: string, path: string, body?: unknown, query?: Query, headers?: Headers): Promise<T> {
+  const init: RequestInit = { method, headers: { Accept: 'application/json', ...headers } };
   if (body !== undefined) {
     init.headers = { ...init.headers, 'Content-Type': 'application/json' };
     init.body = JSON.stringify(body);
@@ -101,11 +103,12 @@ function filenameFromDisposition(header: string | null, fallback: string): strin
 }
 
 export const api = {
-  get: <T>(path: string, query?: Query) => json<T>('GET', path, undefined, query),
-  post: <T>(path: string, body?: unknown) => json<T>('POST', path, body),
-  put: <T>(path: string, body?: unknown) => json<T>('PUT', path, body),
-  patch: <T>(path: string, body?: unknown) => json<T>('PATCH', path, body),
-  del: <T = void>(path: string) => json<T>('DELETE', path),
+  // headers: e.g. { 'X-PF-Editor': 'live' } (revision history) or { 'X-PF-Advanced': token } (Settings → Advanced).
+  get: <T>(path: string, query?: Query, headers?: Headers) => json<T>('GET', path, undefined, query, headers),
+  post: <T>(path: string, body?: unknown, headers?: Headers) => json<T>('POST', path, body, undefined, headers),
+  put: <T>(path: string, body?: unknown, headers?: Headers) => json<T>('PUT', path, body, undefined, headers),
+  patch: <T>(path: string, body?: unknown, headers?: Headers) => json<T>('PATCH', path, body, undefined, headers),
+  del: <T = void>(path: string, headers?: Headers) => json<T>('DELETE', path, undefined, undefined, headers),
 
   /** Multipart upload. `form` is sent as-is (browser sets the boundary). */
   upload: <T>(path: string, form: FormData) =>

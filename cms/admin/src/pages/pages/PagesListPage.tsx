@@ -35,8 +35,11 @@ import DeleteOutlineIcon from '@mui/icons-material/DeleteOutlineOutlined';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import WebOutlinedIcon from '@mui/icons-material/WebOutlined';
 import TravelExploreIcon from '@mui/icons-material/TravelExplore';
+import AutoAwesomeMosaicOutlinedIcon from '@mui/icons-material/AutoAwesomeMosaicOutlined';
+import { useFeature } from '../../features/FeaturesContext';
 import SeoOverrideDialog, { type SeoOverrideTarget } from '../../components/seo/SeoOverrideDialog';
 import PageHeader from '../../components/PageHeader';
+import ImportPageJsonButton from '../../components/history/ImportPageJsonButton';
 import StatusChip from '../../components/StatusChip';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useNotify } from '../../components/Notify';
@@ -64,6 +67,8 @@ function CmsPagesTab() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<CmsPage | null>(null);
+  const liveOn = useFeature('pages.liveEditor');
+  const legacyOn = useFeature('pages.legacyEditor');
   const q = useDebounced(search);
 
   const load = useCallback(async () => {
@@ -198,11 +203,20 @@ function CmsPagesTab() {
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>{p.sectionCount}</TableCell>
                     <TableCell sx={{ display: { xs: 'none', md: 'table-cell' }, whiteSpace: 'nowrap' }}>{timeAgo(p.updatedAt)}</TableCell>
                     <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                      <Tooltip title="Edit">
-                        <IconButton component={RouterLink} to={`/pages/${p.id}`} size="small" aria-label={`Edit ${p.title}`}>
-                          <EditOutlinedIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
+                      {(legacyOn || !liveOn) && (
+                        <Tooltip title={liveOn ? 'Edit (legacy editor)' : 'Edit'}>
+                          <IconButton component={RouterLink} to={`/pages/${p.id}`} size="small" aria-label={`Edit ${p.title}${liveOn ? ' in the legacy editor' : ''}`}>
+                            <EditOutlinedIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      )}
+                      {liveOn && (
+                        <Tooltip title="Live editor">
+                          <IconButton component={RouterLink} to={`/pages/${p.id}/live`} size="small" aria-label={`Edit ${p.title} in the live editor`}>
+                            <AutoAwesomeMosaicOutlinedIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      )}
                       <Tooltip title={p.status === 'published' ? 'View live' : 'Preview draft'}>
                         <IconButton
                           href={p.status === 'published' ? publicUrl(p.site, p.slug) : previewUrl(p.id)}
@@ -446,6 +460,7 @@ function SitePagesTab() {
 }
 
 export default function PagesListPage() {
+  const createOn = useFeature('pages.create');
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'site' ? 'site' : 'cms';
 
@@ -455,9 +470,14 @@ export default function PagesListPage() {
         title="Pages"
         subtitle="Build website pages from sections, or edit the existing pages of print-fast.com and the shop."
         actions={
-          <Button component={RouterLink} to="/pages/new" variant="contained" startIcon={<AddIcon />}>
-            New page
-          </Button>
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+            <ImportPageJsonButton />
+            {createOn && (
+              <Button component={RouterLink} to="/pages/new" variant="contained" startIcon={<AddIcon />}>
+                New page
+              </Button>
+            )}
+          </Box>
         }
       />
       <Card>

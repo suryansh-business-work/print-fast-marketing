@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link as RouterLink, useBlocker, useNavigate, useParams, type BlockerFunction } from 'react-router-dom';
+import { Navigate, Link as RouterLink, useBlocker, useNavigate, useParams, type BlockerFunction } from 'react-router-dom';
 import { Controller, useFieldArray, useForm, useWatch, type FieldErrors, type Resolver } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import {
@@ -31,6 +31,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
 import CloseIcon from '@mui/icons-material/Close';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import WebOutlinedIcon from '@mui/icons-material/WebOutlined';
 import UnfoldLessIcon from '@mui/icons-material/UnfoldLess';
 import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
 import FormTextField from '../../components/FormTextField';
@@ -39,6 +40,7 @@ import StatusChip from '../../components/StatusChip';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import LoadingScreen from '../../components/LoadingScreen';
 import { useNotify } from '../../components/Notify';
+import { useFeature } from '../../features/FeaturesContext';
 import { api, errorMessage } from '../../api/client';
 import type { CmsPage, PageStatus } from '../../types';
 import { formatDateTime, slugify, timeAgo } from '../../utils/format';
@@ -56,7 +58,9 @@ import {
   SITES,
   type PageForm,
 } from './pageForm';
-import { ADDABLE_TYPES, MAX_SECTIONS, newSection, newSectionId, sectionSummary, type SectionForm, type SectionType } from './sections';
+import { ADDABLE_TYPES, MAX_SECTIONS, newSection, newSectionId, normalizeSection, sectionSummary, type SectionForm, type SectionType } from './sections';
+import HistoryTools from '../../components/history/HistoryTools';
+import AiPageEditButton, { AiPageEditDialog, type AiPageInput, type AiPageResult } from '../../components/ai/AiPageEditButton';
 import { SECTION_META } from './sectionMeta';
 import SectionEditor from './SectionEditor';
 
@@ -87,6 +91,10 @@ export default function PageEditorPage() {
   const isNew = !id || id === 'new';
   const navigate = useNavigate();
   const notify = useNotify();
+  // This form-based editor is the "Legacy editor"; the visual one is pages/live/LiveEditorPage.
+  const liveOn = useFeature('pages.liveEditor');
+  const legacyOn = useFeature('pages.legacyEditor');
+  const [askLive, setAskLive] = useState(false);
 
   const [page, setPage] = useState<CmsPage | null>(null);
   const [loading, setLoading] = useState(!isNew);
@@ -100,6 +108,9 @@ export default function PageEditorPage() {
   const [toDelete, setToDelete] = useState<number | null>(null);
   const bypassBlock = useRef(false);
   const skipLoadFor = useRef<string | null>(null);
+  // Set when AI changes were applied: the next save is recorded as an AI edit in the history.
+  const aiEdited = useRef(false);
+  const [aiSection, setAiSection] = useState<string | null>(null);
 
   const { control, handleSubmit, reset, setValue, setError, getValues, formState } = useForm<PageForm>({
     ...FORM_MODES,
@@ -107,7 +118,7 @@ export default function PageEditorPage() {
     defaultValues: emptyPage(),
   });
   const { isDirty } = formState;
-  const { fields, insert, remove, move } = useFieldArray<PageForm, 'sections', '_key'>({ control, name: 'sections', keyName: '_key' });
+  const { fields, insert, remove, move, replace } = useFieldArray<PageForm, 'sections', '_key'>({ control, name: 'sections', keyName: '_key' });
 
   const title = useWatch({ control, name: 'title' });
   const slug = useWatch({ control, name: 'slug' });
@@ -115,6 +126,7 @@ export default function PageEditorPage() {
 
   useEffect(() => {
     bypassBlock.current = false;
+    aiEdited.current = false;
     if (isNew) {
       setPage(null);
       setSlugEdited(false);
@@ -191,14 +203,16 @@ export default function PageEditorPage() {
     }, 250);
   };
 
-  const submit = (target: PageStatus) =>
+  const submit = (target: PageStatus, after?: (saved: CmsPage) => void) =>
     handleSubmit(
       async (values) => {
         setFormError(null);
         setSaving(target);
         const payload = formToInput({ ...values, status: target });
         try {
-          const res = isNew ? await api.post<{ page: CmsPage }>('/pages', payload) : await api.put<{ page: CmsPage }>(`/pages/${id}`, payload);
+          const headers = { 'X-PF-Editor': aiEdited.current ? 'ai' : 'legacy' };
+          const res = isNew ? await api.post<{ page: CmsPage }>('/pages', payload, headers) : await api.put<{ page: CmsPage }>(`/pages/${id}`, payload, headers);
+          aiEdited.current = false;
           const saved = res.page;
           setPage(saved);
           reset(pageToForm(saved));
@@ -210,6 +224,7 @@ export default function PageEditorPage() {
             bypassBlock.current = true;
             navigate(`/pages/${saved.id}`, { replace: true });
           }
+          after?.(saved);
         } catch (err) {
           const applied = applyPageServerErrors(err, setError);
           if (applied) {
@@ -256,6 +271,8 @@ export default function PageEditorPage() {
     notify('Section duplicated');
   };
 
+  // Legacy editor switched off: existing pages open in the live editor.
+  if (!isNew && !legacyOn && liveOn) return <Navigate to={`/pages/${id}/live`} replace />;
   if (loading) return <LoadingScreen />;
   if (loadError)
     return (
@@ -273,6 +290,23 @@ export default function PageEditorPage() {
   const full = fields.length >= MAX_SECTIONS;
   const allOpen = fields.length > 0 && fields.every((f) => expanded.has(f.id));
   const deleting = toDelete !== null ? getValues(`sections.${toDelete}`) : null;
+
+  /** The page as the API stores it, for the AI. */
+  const getAiPage = (): AiPageInput => {
+    const v = formToInput(getValues());
+    return { title: v.title, site: v.site, slug: v.slug, seoTitle: v.seoTitle, seoDescription: v.seoDescription, sections: v.sections };
+  };
+  const applyAi = (r: AiPageResult) => {
+    const opts = { shouldDirty: true };
+    if (r.page.title && r.page.title !== getValues('title')) setValue('title', r.page.title, opts);
+    if (r.page.seoTitle !== getValues('seoTitle')) setValue('seoTitle', r.page.seoTitle ?? '', opts);
+    if (r.page.seoDescription !== getValues('seoDescription')) setValue('seoDescription', r.page.seoDescription ?? '', opts);
+    replace(r.page.sections.map((s) => normalizeSection(s)).filter((s): s is SectionForm => !!s));
+    setEditorKey(`ai:${Date.now()}`);
+    setExpanded((prev) => new Set([...prev, ...r.changedSectionIds]));
+    aiEdited.current = true;
+    notify('AI changes applied. Review them, then save.');
+  };
 
   const actionButtons = (
     <>
@@ -327,6 +361,7 @@ export default function PageEditorPage() {
                 {isNew ? 'New page' : 'Edit page'}
               </Typography>
               {page && <StatusChip status={page.status} />}
+              <Chip size="small" label="Legacy editor" color="secondary" variant="outlined" />
               {page?.source && <Chip size="small" label="Replaces built-in page" color="info" variant="outlined" />}
               {isDirty && <Chip size="small" label="Unsaved changes" color="warning" variant="outlined" />}
             </Box>
@@ -346,6 +381,31 @@ export default function PageEditorPage() {
               </Box>
             </Button>
           )}
+          {liveOn && page && (
+            <Button
+              color="secondary"
+              variant="outlined"
+              startIcon={<WebOutlinedIcon />}
+              disabled={busy}
+              onClick={() => (isDirty ? setAskLive(true) : navigate(`/pages/${page.id}/live`))}
+            >
+              Open live editor
+            </Button>
+          )}
+          <AiPageEditButton getPage={getAiPage} onApply={applyAi} />
+          <HistoryTools
+            entity="page"
+            id={page?.id}
+            dirty={isDirty}
+            refreshKey={page?.updatedAt}
+            onReplaced={(doc) => {
+              const next = doc as CmsPage;
+              setPage(next);
+              reset(pageToForm(next));
+              setExpanded(new Set());
+              setEditorKey(`${next.id}:${next.updatedAt}`);
+            }}
+          />
           {actionButtons}
         </Box>
       </Box>
@@ -487,6 +547,7 @@ export default function PageEditorPage() {
                   onMove={(to) => move(index, to)}
                   onDuplicate={() => duplicateSection(index)}
                   onDelete={() => setToDelete(index)}
+                  onAi={field.type === 'html' && field.locked ? undefined : () => setAiSection(field.id)}
                   canDuplicate={!full && !(field.type === 'html' && field.locked)}
                 />
               </Box>
@@ -612,6 +673,8 @@ export default function PageEditorPage() {
         </DialogContent>
       </Dialog>
 
+      <AiPageEditDialog open={aiSection !== null} sectionId={aiSection} onClose={() => setAiSection(null)} getPage={getAiPage} onApply={applyAi} />
+
       <ConfirmDialog
         open={toDelete !== null}
         title="Delete section?"
@@ -626,6 +689,22 @@ export default function PageEditorPage() {
         onConfirm={() => {
           if (toDelete !== null) remove(toDelete);
           setToDelete(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={askLive}
+        title="Save before switching?"
+        message="The live editor opens the saved version of this page. Save your changes (keeping the page's current status) and open the live editor?"
+        confirmLabel="Save and open"
+        danger={false}
+        onClose={() => setAskLive(false)}
+        onConfirm={async () => {
+          await submit(page?.status ?? 'draft', (saved) => {
+            bypassBlock.current = true;
+            navigate(`/pages/${saved.id}/live`);
+          });
+          setAskLive(false);
         }}
       />
 

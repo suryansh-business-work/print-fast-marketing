@@ -172,6 +172,9 @@ const shapes: Record<SectionType, yup.ObjectSchema<yup.AnyObject>> = {
   }),
 };
 
+/** Field schemas per section type (read-only; lib/ai.ts describes them to the model). */
+export const SECTION_SHAPES: Readonly<Record<SectionType, yup.ObjectSchema<yup.AnyObject>>> = shapes;
+
 /** YouTube / Vimeo share or watch URL -> privacy-friendly embed URL, or null. */
 export function videoEmbedUrl(url: string): string | null {
   try {

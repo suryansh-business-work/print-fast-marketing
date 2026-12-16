@@ -52,9 +52,17 @@ export const maskEmail = (email: string) => {
   return `${shown}${'*'.repeat(Math.max(1, user.length - shown.length))}@${domain}`;
 };
 
+/** Settings → Site preferences → Security (lib/preferences.ts sets it). */
+export const passwordPolicy = { strong: false };
+
 export const passwordRule = (s: import('yup').StringSchema) =>
   s
     .min(8, 'Use at least 8 characters')
     .max(128, 'Use at most 128 characters')
     .matches(/[A-Za-z]/, 'Include at least one letter')
-    .matches(/[0-9]/, 'Include at least one number');
+    .matches(/[0-9]/, 'Include at least one number')
+    .test(
+      'strong',
+      'Use at least 12 characters with upper- and lower-case letters, a number and a symbol',
+      (v) => !passwordPolicy.strong || !v || (v.length >= 12 && /[a-z]/.test(v) && /[A-Z]/.test(v) && /[0-9]/.test(v) && /[^A-Za-z0-9]/.test(v)),
+    );

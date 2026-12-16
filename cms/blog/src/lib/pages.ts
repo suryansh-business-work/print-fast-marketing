@@ -9,6 +9,8 @@ interface Base {
   id: string;
   background: 'white' | 'muted' | 'navy';
   anchor: string;
+  /** Set only when rendering for the CMS live editor: adds data-pf-* field markers. */
+  editor?: boolean;
 }
 
 export type Section =

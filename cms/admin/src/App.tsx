@@ -21,10 +21,14 @@ import AuthorsPage from './pages/authors/AuthorsPage';
 import ConnectPage from './pages/connect/ConnectPage';
 import NotFoundPage from './pages/NotFoundPage';
 import LoadingScreen from './components/LoadingScreen';
+import { FeaturesProvider, RequireFeature } from './features/FeaturesContext';
 
 // The editor pulls in Tiptap; load it on demand so sign-in stays light.
 const PostEditorPage = lazy(() => import('./pages/posts/PostEditorPage'));
 const PageEditorPage = lazy(() => import('./pages/pages/PageEditorPage'));
+// GrapesJS is large: only loaded when the live editor opens.
+const LiveEditorPage = lazy(() => import('./pages/pages/live/LiveEditorPage'));
+const NavigationPage = lazy(() => import('./pages/navigation/NavigationPage'));
 
 const router = createBrowserRouter(
   [
@@ -49,6 +53,9 @@ const router = createBrowserRouter(
             {
               element: <RequirePermission any={['blogs']} />,
               children: [
+                {
+                  element: <RequireFeature feature="blog.posts" name="Blog posts" />,
+                  children: [
                 { path: 'posts', element: <PostsListPage /> },
                 // One route for new + edit so saving a new post keeps the editor mounted.
                 {
@@ -59,13 +66,18 @@ const router = createBrowserRouter(
                     </Suspense>
                   ),
                 },
-                { path: 'taxonomies', element: <TaxonomiesPage /> },
-                { path: 'authors', element: <AuthorsPage /> },
+                  ],
+                },
+                { element: <RequireFeature feature="blog.taxonomies" name="Categories & tags" />, children: [{ path: 'taxonomies', element: <TaxonomiesPage /> }] },
+                { element: <RequireFeature feature="blog.authors" name="Authors" />, children: [{ path: 'authors', element: <AuthorsPage /> }] },
               ],
             },
             {
               element: <RequirePermission any={['pages']} />,
               children: [
+                {
+                  element: <RequireFeature feature="pages" name="Pages" />,
+                  children: [
                 { path: 'pages', element: <PagesListPage /> },
                 // Same pattern as posts: one route for new + edit.
                 {
@@ -76,15 +88,48 @@ const router = createBrowserRouter(
                     </Suspense>
                   ),
                 },
+                {
+                  element: <RequireFeature feature="pages.liveEditor" name="The live editor" />,
+                  children: [
+                    {
+                      path: 'pages/:id/live',
+                      element: (
+                        <Suspense fallback={<LoadingScreen />}>
+                          <LiveEditorPage />
+                        </Suspense>
+                      ),
+                    },
+                  ],
+                },
+                  ],
+                },
+              ],
+            },
+            {
+              element: <RequirePermission any={['pages', 'settings']} />,
+              children: [
+                {
+                  element: <RequireFeature feature="navigation" name="Navigation menus" />,
+                  children: [
+                    {
+                      path: 'navigation',
+                      element: (
+                        <Suspense fallback={<LoadingScreen />}>
+                          <NavigationPage />
+                        </Suspense>
+                      ),
+                    },
+                  ],
+                },
               ],
             },
             {
               element: <RequirePermission any={['forms']} />,
-              children: [{ path: 'submissions', element: <SubmissionsPage /> }],
+              children: [{ element: <RequireFeature feature="forms" name="Form submissions" />, children: [{ path: 'submissions', element: <SubmissionsPage /> }] }],
             },
             {
               element: <RequirePermission any={['blogs', 'pages', 'settings']} />,
-              children: [{ path: 'media', element: <MediaPage /> }],
+              children: [{ element: <RequireFeature feature="media" name="Media library" />, children: [{ path: 'media', element: <MediaPage /> }] }],
             },
             { path: 'settings', element: <SettingsIndex /> },
             { path: 'settings/:tab', element: <SettingsPage /> },
@@ -103,7 +148,9 @@ export default function App() {
       <CssBaseline />
       <NotifyProvider>
         <AuthProvider>
-          <RouterProvider router={router} />
+          <FeaturesProvider>
+            <RouterProvider router={router} />
+          </FeaturesProvider>
         </AuthProvider>
       </NotifyProvider>
     </ThemeProvider>

@@ -17,6 +17,12 @@ const hid = `s-${s.id}-h`;
 const ext = (href: string) => (isExternal(href) ? { target: '_blank', rel: 'noopener noreferrer' } : {});
 const prose = ['prose prose-pf max-w-none dark:prose-invert', dark && 'prose-invert'];
 const ctaVariant = ({ white: 'gradient', muted: 'light', navy: 'navy' } as const)[s.background] ?? 'gradient';
+// Live editor only (s.editor): data-pf-* markers tell the CMS which field an element shows.
+const ed = s.editor === true;
+const f = (path: string) => (ed ? { 'data-pf-field': path } : {});
+const fh = (path: string) => (ed ? { 'data-pf-href': path } : {});
+const fa = (path: string) => (ed ? { 'data-pf-alt': path } : {});
+const hf = <T,>(fields: T) => (ed ? fields : undefined);
 ---
 
 {s.type === 'hero' && (
@@ -36,15 +42,15 @@ const ctaVariant = ({ white: 'gradient', muted: 'light', navy: 'navy' } as const
       <Shell background={s.background} labelledby={hid}>
         <div class:list={[s.image && 'grid items-center gap-10 lg:grid-cols-2 lg:gap-16']}>
           <div class:list={[s.align === 'center' && !s.image && 'mx-auto max-w-3xl text-center']}>
-            <Heading id={hid} eyebrow={s.eyebrow} heading={s.heading} intro={s.subheading} dark={dark} center={s.align === 'center' && !s.image} />
+            <Heading id={hid} eyebrow={s.eyebrow} heading={s.heading} intro={s.subheading} dark={dark} center={s.align === 'center' && !s.image} fields={hf({ eyebrow: 'eyebrow', heading: 'heading', intro: 'subheading' })} />
             {(s.primaryLabel || s.secondaryLabel) && (
               <div class:list={['-mt-4 flex flex-wrap gap-3', s.align === 'center' && !s.image && 'justify-center']}>
-                {s.primaryLabel && <a href={s.primaryHref} class="btn-primary" {...ext(s.primaryHref)}>{s.primaryLabel}</a>}
-                {s.secondaryLabel && <a href={s.secondaryHref} class={dark ? 'btn-ghost' : 'btn-outline'} {...ext(s.secondaryHref)}>{s.secondaryLabel}</a>}
+                {s.primaryLabel && <a href={s.primaryHref} class="btn-primary" {...ext(s.primaryHref)} {...f('primaryLabel')} {...fh('primaryHref')}>{s.primaryLabel}</a>}
+                {s.secondaryLabel && <a href={s.secondaryHref} class={dark ? 'btn-ghost' : 'btn-outline'} {...ext(s.secondaryHref)} {...f('secondaryLabel')} {...fh('secondaryHref')}>{s.secondaryLabel}</a>}
               </div>
             )}
           </div>
-          {s.image && <img src={s.image} alt={s.imageAlt} class="h-auto w-full rounded-2xl" loading="lazy" decoding="async" />}
+          {s.image && <img src={s.image} alt={s.imageAlt} class="h-auto w-full rounded-2xl" loading="lazy" decoding="async" {...f('image')} {...fa('imageAlt')} />}
         </div>
       </Shell>
     )}
@@ -54,8 +60,8 @@ const ctaVariant = ({ white: 'gradient', muted: 'light', navy: 'navy' } as const
 {s.type === 'richText' && (
   <Shell background={s.background} anchor={s.anchor} labelledby={s.heading ? hid : undefined}>
     <div class:list={['mx-auto', s.width === 'narrow' ? 'max-w-3xl' : 'max-w-5xl']}>
-      {s.heading && <h2 id={hid} class:list={['heading-md mb-6', dark ? 'text-white' : 'text-ink-900 dark:text-white']}>{s.heading}</h2>}
-      <div class:list={prose} set:html={s.body} />
+      {s.heading && <h2 id={hid} class:list={['heading-md mb-6', dark ? 'text-white' : 'text-ink-900 dark:text-white']} {...f('heading')}>{s.heading}</h2>}
+      <div class:list={prose} set:html={s.body} {...f('body')} />
     </div>
   </Shell>
 )}
@@ -64,12 +70,12 @@ const ctaVariant = ({ white: 'gradient', muted: 'light', navy: 'navy' } as const
   <Shell background={s.background} anchor={s.anchor} labelledby={hid}>
     <div class="grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
       <div class:list={[s.imagePosition === 'left' && 'lg:order-2']}>
-        {s.eyebrow && <p class:list={['eyebrow', dark && '!bg-white/10 !text-white ring-1 ring-white/20']}>{s.eyebrow}</p>}
-        <h2 id={hid} class:list={['heading-lg', s.eyebrow && 'mt-4', dark ? 'text-white' : 'text-ink-900 dark:text-white']}>{s.heading}</h2>
-        {s.body && <div class:list={[...prose, 'mt-5']} set:html={s.body} />}
+        {s.eyebrow && <p class:list={['eyebrow', dark && '!bg-white/10 !text-white ring-1 ring-white/20']} {...f('eyebrow')}>{s.eyebrow}</p>}
+        <h2 id={hid} class:list={['heading-lg', s.eyebrow && 'mt-4', dark ? 'text-white' : 'text-ink-900 dark:text-white']} {...f('heading')}>{s.heading}</h2>
+        {s.body && <div class:list={[...prose, 'mt-5']} set:html={s.body} {...f('body')} />}
         {s.ctaLabel && (
-          <a href={s.ctaHref} class="btn-primary mt-8" {...ext(s.ctaHref)}>
-            {s.ctaLabel} <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+          <a href={s.ctaHref} class="btn-primary mt-8" {...ext(s.ctaHref)} {...fh('ctaHref')}>
+            {ed ? <span {...f('ctaLabel')}>{s.ctaLabel}</span> : s.ctaLabel} <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
           </a>
         )}
       </div>
@@ -79,6 +85,8 @@ const ctaVariant = ({ white: 'gradient', muted: 'light', navy: 'navy' } as const
         class:list={['h-auto w-full rounded-2xl shadow-soft', s.imagePosition === 'left' && 'lg:order-1']}
         loading="lazy"
         decoding="async"
+        {...f('image')}
+        {...fa('imageAlt')}
       />
     </div>
   </Shell>
@@ -86,21 +94,22 @@ const ctaVariant = ({ white: 'gradient', muted: 'light', navy: 'navy' } as const
 
 {s.type === 'cards' && (
   <Shell background={s.background} anchor={s.anchor} labelledby={s.heading ? hid : undefined}>
-    <Heading id={hid} eyebrow={s.eyebrow} heading={s.heading} intro={s.intro} dark={dark} />
+    <Heading id={hid} eyebrow={s.eyebrow} heading={s.heading} intro={s.intro} dark={dark} fields={hf({ eyebrow: 'eyebrow', heading: 'heading', intro: 'intro' })} />
     <ul role="list" class:list={['grid gap-6', gridCols[s.columns] ?? gridCols[3]]}>
-      {s.items.map((c) => (
+      {s.items.map((c, i) => (
         <li class:list={['card flex flex-col overflow-hidden', dark && '!bg-white/5 !ring-white/10']}>
-          {c.image && <img src={c.image} alt={c.imageAlt} class="aspect-[16/10] w-full object-cover" loading="lazy" decoding="async" />}
+          {c.image && <img src={c.image} alt={c.imageAlt} class="aspect-[16/10] w-full object-cover" loading="lazy" decoding="async" {...f(`items.${i}.image`)} {...fa(`items.${i}.imageAlt`)} />}
           <div class="flex flex-1 flex-col p-6">
-            <h3 class:list={['text-xl font-bold', dark ? 'text-white' : 'text-ink-900 dark:text-white']}>{c.title}</h3>
-            {c.text && <p class:list={['mt-3 leading-relaxed', dark ? 'text-ink-200' : 'text-ink-600 dark:text-ink-300']}>{c.text}</p>}
+            <h3 class:list={['text-xl font-bold', dark ? 'text-white' : 'text-ink-900 dark:text-white']} {...f(`items.${i}.title`)}>{c.title}</h3>
+            {c.text && <p class:list={['mt-3 leading-relaxed', dark ? 'text-ink-200' : 'text-ink-600 dark:text-ink-300']} {...f(`items.${i}.text`)}>{c.text}</p>}
             {c.linkLabel && (
               <a
                 href={c.href}
                 class:list={['mt-auto inline-flex items-center gap-2 pt-5 text-sm font-bold', dark ? 'text-white hover:text-brand-300' : 'text-brand-700 hover:text-brand-800 dark:text-brand-300']}
                 {...ext(c.href)}
+                {...fh(`items.${i}.href`)}
               >
-                {c.linkLabel} <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+                {ed ? <span {...f(`items.${i}.linkLabel`)}>{c.linkLabel}</span> : c.linkLabel} <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
                 <span class="sr-only">: {c.title}</span>
               </a>
             )}
@@ -113,12 +122,12 @@ const ctaVariant = ({ white: 'gradient', muted: 'light', navy: 'navy' } as const
 
 {s.type === 'stats' && (
   <Shell background={s.background} anchor={s.anchor} labelledby={s.heading ? hid : undefined} tight>
-    <Heading id={hid} heading={s.heading} dark={dark} />
+    <Heading id={hid} heading={s.heading} dark={dark} fields={hf({ heading: 'heading' })} />
     <dl class:list={['grid gap-6 text-center', gridCols[Math.min(4, Math.max(2, s.items.length))]]}>
-      {s.items.map((st) => (
+      {s.items.map((st, i) => (
         <div class:list={['card px-6 py-8', dark && '!bg-white/5 !ring-white/10']}>
-          <dt class:list={['text-sm font-semibold uppercase tracking-[0.14em]', dark ? 'text-ink-200' : 'text-ink-500 dark:text-ink-300']}>{st.label}</dt>
-          <dd class:list={['order-first text-4xl font-bold sm:text-5xl', dark ? 'text-white' : 'text-brand-700 dark:text-brand-300']}>{st.value}</dd>
+          <dt class:list={['text-sm font-semibold uppercase tracking-[0.14em]', dark ? 'text-ink-200' : 'text-ink-500 dark:text-ink-300']} {...f(`items.${i}.label`)}>{st.label}</dt>
+          <dd class:list={['order-first text-4xl font-bold sm:text-5xl', dark ? 'text-white' : 'text-brand-700 dark:text-brand-300']} {...f(`items.${i}.value`)}>{st.value}</dd>
         </div>
       ))}
     </dl>
@@ -137,7 +146,7 @@ const ctaVariant = ({ white: 'gradient', muted: 'light', navy: 'navy' } as const
       />
     ) : (
       <Shell background={s.background} labelledby={hid}>
-        <Heading id={hid} heading={s.heading} intro={s.text} dark={dark} />
+        <Heading id={hid} heading={s.heading} intro={s.text} dark={dark} fields={hf({ heading: 'heading', intro: 'text' })} />
       </Shell>
     )}
   </div>
@@ -145,9 +154,9 @@ const ctaVariant = ({ white: 'gradient', muted: 'light', navy: 'navy' } as const
 
 {s.type === 'faq' && (
   <Shell background={s.background} anchor={s.anchor} labelledby={s.heading ? hid : undefined}>
-    <Heading id={hid} heading={s.heading} intro={s.intro} dark={dark} />
+    <Heading id={hid} heading={s.heading} intro={s.intro} dark={dark} fields={hf({ heading: 'heading', intro: 'intro' })} />
     <div class="mx-auto max-w-3xl space-y-3">
-      {s.items.map((f) => (
+      {s.items.map((q, i) => (
         <details class:list={['group card px-6 py-1', dark && '!bg-white/5 !ring-white/10']}>
           <summary
             class:list={[
@@ -155,11 +164,12 @@ const ctaVariant = ({ white: 'gradient', muted: 'light', navy: 'navy' } as const
               'focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded-md',
               dark ? 'text-white' : 'text-ink-900 dark:text-white',
             ]}
+            {...f(`items.${i}.question`)}
           >
-            {f.question}
+            {q.question}
             <i class="fa-solid fa-chevron-down text-sm transition-transform group-open:rotate-180" aria-hidden="true"></i>
           </summary>
-          <p class:list={['whitespace-pre-line pb-5 leading-relaxed', dark ? 'text-ink-200' : 'text-ink-600 dark:text-ink-300']}>{f.answer}</p>
+          <p class:list={['whitespace-pre-line pb-5 leading-relaxed', dark ? 'text-ink-200' : 'text-ink-600 dark:text-ink-300']} {...f(`items.${i}.answer`)}>{q.answer}</p>
         </details>
       ))}
     </div>
@@ -168,13 +178,13 @@ const ctaVariant = ({ white: 'gradient', muted: 'light', navy: 'navy' } as const
 
 {s.type === 'gallery' && (
   <Shell background={s.background} anchor={s.anchor} labelledby={s.heading ? hid : undefined}>
-    <Heading id={hid} heading={s.heading} dark={dark} />
+    <Heading id={hid} heading={s.heading} dark={dark} fields={hf({ heading: 'heading' })} />
     <ul role="list" class:list={['grid gap-4 sm:gap-6', gridCols[s.columns] ?? gridCols[3]]}>
-      {s.items.map((g) => (
+      {s.items.map((g, i) => (
         <li>
           <figure>
-            <img src={g.src} alt={g.alt} class="aspect-[4/3] w-full rounded-2xl object-cover" loading="lazy" decoding="async" />
-            {g.caption && <figcaption class:list={['mt-2 text-sm', dark ? 'text-ink-200' : 'text-ink-500 dark:text-ink-300']}>{g.caption}</figcaption>}
+            <img src={g.src} alt={g.alt} class="aspect-[4/3] w-full rounded-2xl object-cover" loading="lazy" decoding="async" {...f(`items.${i}.src`)} {...fa(`items.${i}.alt`)} />
+            {g.caption && <figcaption class:list={['mt-2 text-sm', dark ? 'text-ink-200' : 'text-ink-500 dark:text-ink-300']} {...f(`items.${i}.caption`)}>{g.caption}</figcaption>}
           </figure>
         </li>
       ))}
@@ -184,7 +194,7 @@ const ctaVariant = ({ white: 'gradient', muted: 'light', navy: 'navy' } as const
 
 {s.type === 'video' && s.embedUrl && (
   <Shell background={s.background} anchor={s.anchor} labelledby={s.heading ? hid : undefined}>
-    <Heading id={hid} heading={s.heading} dark={dark} />
+    <Heading id={hid} heading={s.heading} dark={dark} fields={hf({ heading: 'heading' })} />
     <figure class="mx-auto max-w-4xl">
       <div class="aspect-video overflow-hidden rounded-2xl bg-ink-900 shadow-soft">
         <iframe
@@ -196,7 +206,7 @@ const ctaVariant = ({ white: 'gradient', muted: 'light', navy: 'navy' } as const
           allowfullscreen
         ></iframe>
       </div>
-      {s.caption && <figcaption class:list={['mt-3 text-center text-sm', dark ? 'text-ink-200' : 'text-ink-500 dark:text-ink-300']}>{s.caption}</figcaption>}
+      {s.caption && <figcaption class:list={['mt-3 text-center text-sm', dark ? 'text-ink-200' : 'text-ink-500 dark:text-ink-300']} {...f('caption')}>{s.caption}</figcaption>}
     </figure>
   </Shell>
 )}

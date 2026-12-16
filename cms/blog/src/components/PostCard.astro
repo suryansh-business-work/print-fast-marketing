@@ -7,7 +7,7 @@
 import type { Post } from '../lib/cms';
 import Byline from './Byline.astro';
 import Highlight from './Highlight.astro';
-import { categoryPath, formatDate, postAuthors, postPath } from '../lib/blog';
+import { blogPrefs, categoryPath, formatDate, postAuthors, postPath } from '../lib/blog';
 
 export interface Props {
   post: Post;
@@ -23,6 +23,7 @@ export interface Props {
 
 const { post, variant = 'default', headingLevel = 'h3', highlight, eager = false, showExcerpt = false } = Astro.props;
 const href = postPath(post.slug);
+const minutes = blogPrefs().showReadingTime ? post.readingMinutes : 0;
 const published = post.publishedAt ?? post.createdAt;
 const date = formatDate(published);
 const category = post.categories[0];
@@ -67,7 +68,7 @@ const imgAlt = post.coverImageAlt || '';
     <div class="flex flex-col p-6 sm:p-8">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink-500">
         {category && <a href={categoryPath(category)} class={chip}>{category}</a>}
-        {post.readingMinutes > 0 && <span>{post.readingMinutes} min read</span>}
+        {minutes > 0 && <span>{minutes} min read</span>}
       </div>
       <Heading class="mt-4 font-display text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl lg:text-[2.1rem] lg:leading-[1.15]">
         <a href={href} class:list={[stretched, 'text-ink-900 transition-colors group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-400']}>
@@ -112,8 +113,8 @@ const imgAlt = post.coverImageAlt || '';
       {showExcerpt && post.excerpt && <p class="mt-1.5 hidden text-sm leading-relaxed text-ink-600 line-clamp-2 sm:block">{post.excerpt}</p>}
       <p class="mt-2 text-xs text-ink-500">
         {date && <time datetime={published}>{date}</time>}
-        {date && post.readingMinutes > 0 && <span aria-hidden="true"> · </span>}
-        {post.readingMinutes > 0 && <span>{post.readingMinutes} min read</span>}
+        {date && minutes > 0 && <span aria-hidden="true"> · </span>}
+        {minutes > 0 && <span>{minutes} min read</span>}
       </p>
     </div>
   </article>
@@ -144,7 +145,7 @@ const imgAlt = post.coverImageAlt || '';
     <div class="flex flex-1 flex-col p-5 sm:p-6">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-ink-500">
         {category && <a href={categoryPath(category)} class={chip}>{category}</a>}
-        {post.readingMinutes > 0 && <span>{post.readingMinutes} min read</span>}
+        {minutes > 0 && <span>{minutes} min read</span>}
       </div>
       <Heading class="mt-3 font-display text-lg font-bold leading-snug tracking-tight sm:text-xl">
         <a href={href} class:list={[stretched, 'text-ink-900 transition-colors group-hover:text-brand-600 dark:text-white dark:group-hover:text-brand-400']}>

@@ -21,6 +21,9 @@ import { pagesRouter } from './routes/pages.js';
 import { taxonomiesRouter } from './routes/taxonomies.js';
 import { authorsRouter } from './routes/authors.js';
 import { seoRouter } from './routes/seo.js';
+import { featuresRouter, loadFeatures } from './routes/features.js';
+import { aiRouter } from './routes/ai.js';
+import { featureOn, requireFeature } from './lib/features.js';
 import { applySeo, llmsTxt, pagesSitemap, robotsTxt, seoStateNow, startSeoState } from './lib/seo.js';
 import { fetchOriginal } from './lib/siteShell.js';
 import { connectionsRouter, MCP_PATH, mcpUrl } from './routes/connections.js';
@@ -31,6 +34,7 @@ import { MCP_SCOPE, oauthProvider } from './lib/oauth.js';
 import { buildMcpServer } from './lib/mcp.js';
 import { migrateAuthors } from './lib/authors.js';
 import { Page } from './models/Page.js';
+import { Revision } from './models/Revision.js';
 import { AdminUser, effectivePermissions } from './models/AdminUser.js';
 import { readSession, SESSION_COOKIE } from './lib/session.js';
 import { PAGE_PATH, RESERVED_ROOTS, type SiteKey } from './lib/pageSchema.js';
@@ -39,6 +43,16 @@ import { SHELL_HEADER } from './lib/siteShell.js';
 import { getRendered, isKnownSitePage, isPublished, setRendered, startPageIndex } from './lib/pageIndex.js';
 import { errorHandler, notFoundApi } from './middleware/error.js';
 import { ah } from './lib/http.js';
+import { navigationRouter } from './routes/navigation.js';
+import { domainsRouter } from './routes/domains.js';
+import { siteFilesRouter } from './routes/siteFiles.js';
+import { redirectsRouter } from './routes/redirects.js';
+import { preferencesRouter } from './routes/preferences.js';
+import { applyNavigation, navigationActive, onNavigationChange, startNavigation } from './lib/navigation.js';
+import { redirectMiddleware, startRedirects } from './lib/redirects.js';
+import { loadSiteFiles, siteFilesMiddleware } from './lib/siteFiles.js';
+import { adminIpGuard, loadPreferences, maintenanceMiddleware } from './lib/preferences.js';
+import { clearRendered } from './lib/pageIndex.js';
 
 type AstroHandler = (
   req: express.Request,
@@ -85,6 +99,9 @@ const mcpAuth = requireBearerAuth({
 });
 app.post(MCP_PATH, express.json({ limit: '4mb' }), mcpAuth, ah(async (req, res) => {
   res.set('Cache-Control', 'no-store');
+  if (!featureOn('mcp')) {
+    return res.status(403).json({ jsonrpc: '2.0', error: { code: -32000, message: 'AI connections (MCP) are switched off in the CMS settings.' }, id: null });
+  }
   // Stateless: a fresh server + transport per request, acting with the caller's token.
   const server = buildMcpServer(req.auth!.token);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
@@ -106,6 +123,8 @@ const api = express.Router();
 api.use(express.json({ limit: '4mb' }));
 api.use(express.urlencoded({ extended: false, limit: '1mb' }));
 api.use(cookieParser());
+// Settings → Site preferences → Security: admin access from listed IPs only (when set).
+api.use(adminIpGuard);
 api.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
@@ -116,18 +135,26 @@ api.get('/health', (_req, res) => {
 });
 api.use('/auth', authRouter);
 api.use('/admins', adminsRouter);
-api.use('/posts', postsRouter);
-api.use('/media', mediaRouter);
-api.use('/submissions', submissionsRouter);
+api.use('/features', featuresRouter);
+// Feature switches (Settings → Advanced) close whole API areas, not only menu items.
+api.use('/posts', requireFeature('blog.posts'), postsRouter);
+api.use('/media', requireFeature('media'), mediaRouter);
+api.use('/submissions', requireFeature('forms'), submissionsRouter);
 api.use('/forms', formsRouter);
 api.use('/settings', settingsRouter);
 api.use('/dashboard', dashboardRouter);
 api.use('/public', publicRouter);
-api.use('/pages', pagesRouter);
-api.use('/taxonomies', taxonomiesRouter);
-api.use('/authors', authorsRouter);
+api.use('/pages', requireFeature('pages'), pagesRouter);
+api.use('/taxonomies', requireFeature('blog.taxonomies'), taxonomiesRouter);
+api.use('/authors', requireFeature('blog.authors'), authorsRouter);
 api.use('/connections', connectionsRouter);
-api.use('/seo', seoRouter);
+api.use('/seo', requireFeature('seo.overrides'), seoRouter);
+api.use('/ai', requireFeature('openai'), aiRouter);
+api.use('/navigation', requireFeature('navigation'), navigationRouter);
+api.use('/domains', requireFeature('domains'), domainsRouter);
+api.use('/site-files', requireFeature('seo'), siteFilesRouter);
+api.use('/redirects', requireFeature('redirects'), redirectsRouter);
+api.use('/preferences', preferencesRouter);
 api.use(notFoundApi);
 api.use(errorHandler);
 
@@ -155,8 +182,27 @@ const adminIndex = path.join(config.adminDist, 'index.html');
 // Draft / live preview of a builder page, inside the real site's header and footer.
 app.get('/admin/preview/:id', cookieParser(), ah(async (req, res) => {
   if (!(await previewer(req))) return res.redirect(302, `/admin/login?next=${encodeURIComponent(req.originalUrl)}`);
-  const page = await Page.findById(String(req.params.id)).catch(() => null);
+  let page = await Page.findById(String(req.params.id)).catch(() => null);
   if (!page) return res.status(404).type('text/plain').send('This page no longer exists.');
+  // ?rev=<revision id>: how the page looked in that saved version.
+  // ?section=<section id>: that one section only (the "live view" of a section).
+  const revId = typeof req.query.rev === 'string' ? req.query.rev : '';
+  const sectionId = typeof req.query.section === 'string' ? req.query.section : '';
+  if (revId || sectionId) {
+    const data = page.toObject() as Record<string, unknown>;
+    if (revId) {
+      const rev = await Revision.findOne({ _id: revId, entity: 'page', entityId: page._id }).catch(() => null);
+      if (!rev) return res.status(404).type('text/plain').send('That version no longer exists (only the newest 20 are kept).');
+      const snap = rev.snapshot as Record<string, unknown>;
+      Object.assign(data, { title: snap.title ?? data.title, sections: snap.sections ?? [] });
+    }
+    if (sectionId) {
+      const one = ((data.sections as Array<{ id?: string }>) ?? []).filter((s) => s.id === sectionId).map((s) => ({ ...s, hidden: false }));
+      if (!one.length) return res.status(404).type('text/plain').send('That section is not on this page.');
+      data.sections = one;
+    }
+    page = Page.hydrate(data);
+  }
   const html = await renderPage(page, { preview: true, cmsOrigin: `${req.protocol}://${req.get('host')}` });
   if (!html) return res.status(502).type('text/plain').send('Could not load the website around this page. Try again in a minute.');
   sendPage(res, html, true);
@@ -228,9 +274,11 @@ const seoOn = () => seoStateNow()?.seo.enabled ?? false;
 
 // Blog pages (cms/blog/src/middleware.ts) run through the same SEO pass, in-process.
 (globalThis as Record<string, unknown>).__pfSeoTransform = (html: string, ctx: { path: string; fields: Record<string, unknown> | null }) =>
-  seoOn() ? applySeo(html, { site: 'main', path: ctx.path, fields: ctx.fields as never, templateTitle: false }) : html;
+  applyNavigation(seoOn() ? applySeo(html, { site: 'main', path: ctx.path, fields: ctx.fields as never, templateTitle: false }) : html, 'main', ctx.path);
 
 function mountSeoFiles() {
+  // Custom robots.txt and the CMS sitemap (Settings → robots.txt & sitemap) come first.
+  app.use(siteFilesMiddleware(siteForHost));
   // Off -> 404 -> Nginx serves the static site's own files.
   app.get('/robots.txt', ah(async (req, res, next) => {
     if (!seoOn() || req.get(SHELL_HEADER)) return next();
@@ -263,13 +311,14 @@ function mountPages(handler: AstroHandler) {
     if (!isPublished(site, slug)) {
       // A built-in page: serve the static original with live SEO, overrides and tracking.
       const path = slug ? `/${slug}/` : '/';
-      if (!seoOn() || req.path !== path || !isKnownSitePage(site, path)) return next();
+      // Also served when a menu of the site is managed in the CMS (Navigation), so the new menu shows.
+      if ((!seoOn() && !navigationActive(site)) || req.path !== path || !isKnownSitePage(site, path)) return next();
       const key = `seo:${site}:${path}`;
       let html = getRendered(key);
       if (!html) {
         const original = await fetchOriginal(site, path, false, 60_000);
         if (!original) return next();
-        html = applySeo(original, { site, path });
+        html = applyNavigation(seoOn() ? applySeo(original, { site, path }) : original, site, path);
         setRendered(key, html);
       }
       return sendPage(res, html, false);
@@ -289,11 +338,31 @@ function mountPages(handler: AstroHandler) {
   }));
 }
 
+/** CMS-internal and non-page requests that redirects and maintenance mode never touch. */
+function internalRequest(req: express.Request) {
+  return (
+    !!req.get(SHELL_HEADER) ||
+    !!req.get(FRAGMENT_HEADER) ||
+    req.path.startsWith(FRAGMENT_ROUTE) ||
+    /^\/(admin|api|media|_astro)(\/|$)/.test(req.path) ||
+    req.path.startsWith('/.well-known/')
+  );
+}
+
 async function main() {
   await connectDatabase();
   await seed();
+  await loadFeatures();
   await migrateAuthors().catch((err) => console.warn('[cms] author migration failed:', err?.message ?? err));
   startSeoState();
+  startNavigation();
+  onNavigationChange(clearRendered);
+  startRedirects();
+  await loadSiteFiles().catch((err) => console.warn('[cms] site files load failed:', err?.message ?? err));
+  await loadPreferences().catch((err) => console.warn('[cms] preferences load failed:', err?.message ?? err));
+  // Before the blog and pages: maintenance mode (503), then redirects.
+  app.use(maintenanceMiddleware(internalRequest, () => seoStateNow()?.seo.siteName || 'PrintFast'));
+  app.use(redirectMiddleware(siteForHost, internalRequest));
   await mountBlog();
   startPageIndex();
   app.use((_req, res) => res.status(404).type('text/plain').send('Not found'));

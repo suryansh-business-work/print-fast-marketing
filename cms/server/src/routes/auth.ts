@@ -11,10 +11,12 @@ import { clearSession, issueSession } from '../lib/session.js';
 import { sendMail } from '../lib/mailer.js';
 import { credentialsEmail, resetEmail } from '../lib/emails.js';
 import { requireAuth } from '../middleware/auth.js';
+import { loginAttemptsLimit } from '../lib/preferences.js';
 
 export const authRouter = Router();
 
-const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false,
+// Attempts per 15 minutes: Settings → Site preferences → Security.
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: () => loginAttemptsLimit(), standardHeaders: true, legacyHeaders: false,
   message: { error: 'Too many sign-in attempts. Try again in 15 minutes.' } });
 const mailLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false,
   message: { error: 'Too many e-mails requested. Try again in an hour.' } });

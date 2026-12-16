@@ -14,6 +14,9 @@ import { slugify } from '../lib/text.js';
 import { sniffImage, uniqueFilename, zipUpload, IMAGE_EXT } from '../lib/uploads.js';
 import { config } from '../config.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
+import { requireFeature } from '../lib/features.js';
+import { deleteRevisions, pick, POST_SNAPSHOT_KEYS, recordRevision } from '../lib/revisions.js';
+import { Revision, serializeRevision } from '../models/Revision.js';
 
 export const postsRouter = Router();
 postsRouter.use(requireAuth, requirePermission('blogs'));
@@ -34,6 +37,9 @@ async function assertSlugFree(slug: string, exceptId?: string) {
   const clash = await Post.findOne({ slug, ...(exceptId ? { _id: { $ne: exceptId } } : {}) }).select('_id');
   if (clash) throw new HttpError(409, 'Another post already uses this slug', { slug: 'Already used by another post' });
 }
+
+/** What a revision stores: the post as the API returns it (authors as cards). */
+const snapshotOf = (p: PostDoc) => pick(serializePost(p) as unknown as Record<string, unknown>, POST_SNAPSHOT_KEYS);
 
 async function findPost(id: string) {
   const post = await Post.findById(id).catch(() => null);
@@ -92,7 +98,7 @@ const mediaRefs = (p: Pick<PostDoc, 'content' | 'coverImage'>) => {
   return names;
 };
 
-postsRouter.get('/export', ah(async (req, res) => {
+postsRouter.get('/export', requireFeature('blog.posts.import'), ah(async (req, res) => {
   const ids = str(req.query.ids).split(',').map((s) => s.trim()).filter(Boolean);
   const posts = await Post.find(ids.length ? { _id: { $in: ids } } : {}).sort({ createdAt: 1 });
   const files = new Set<string>();
@@ -132,7 +138,7 @@ postsRouter.get('/export', ah(async (req, res) => {
 // Import: restore a zip made by /export. Images are re-validated by magic bytes,
 // written under fresh names when needed, and every URL in the posts rewritten.
 // ---------------------------------------------------------------------------
-postsRouter.post('/import', zipUpload.single('file'), ah(async (req, res) => {
+postsRouter.post('/import', requireFeature('blog.posts.import'), zipUpload.single('file'), ah(async (req, res) => {
   const upload = req.file;
   if (!upload) throw new HttpError(400, 'Choose a .zip file to import', { file: 'Choose a .zip file' });
   const mode = str(req.body?.mode) === 'skip' ? 'skip' : 'merge';
@@ -229,15 +235,52 @@ postsRouter.post('/import', zipUpload.single('file'), ah(async (req, res) => {
   }
 }));
 
+// ---------------------------------------------------------------------------
+// Revisions: the newest 20 versions of a post, who saved them and how.
+// ---------------------------------------------------------------------------
+postsRouter.get('/:id/revisions', requireFeature('blog.posts.revisions'), ah(async (req, res) => {
+  const post = await findPost(String(req.params.id));
+  const items = await Revision.find({ entity: 'post', entityId: post._id }).sort({ version: -1 }).select('-snapshot');
+  res.json({ items: items.map((r) => serializeRevision(r)) });
+}));
+
+postsRouter.get('/:id/revisions/:rev', requireFeature('blog.posts.revisions'), ah(async (req, res) => {
+  const rev = await Revision.findOne({ _id: String(req.params.rev), entity: 'post', entityId: String(req.params.id) }).catch(() => null);
+  if (!rev) throw new HttpError(404, 'Revision not found');
+  res.json({ revision: serializeRevision(rev, true) });
+}));
+
+postsRouter.post('/:id/revisions/:rev/restore', requireFeature('blog.posts.revisions'), ah(async (req, res) => {
+  const post = await findPost(String(req.params.id));
+  const rev = await Revision.findOne({ _id: String(req.params.rev), entity: 'post', entityId: post._id }).catch(() => null);
+  if (!rev) throw new HttpError(404, 'Revision not found');
+  const before = snapshotOf(post);
+  const snap = rev.snapshot as Record<string, unknown>;
+  const input = await validate(postSchema, {
+    ...pick(snap, POST_SNAPSHOT_KEYS),
+    authors: ((snap.authors as Array<{ id?: string } | string>) ?? []).map((a) => (typeof a === 'string' ? a : { id: a.id })),
+    // Restoring brings back content, not whether the post is live.
+    status: post.status,
+    publishedAt: post.publishedAt ? post.publishedAt.toISOString() : null,
+  });
+  const doc = toDoc(await withAuthors(input));
+  await assertSlugFree(doc.slug, String(post._id));
+  post.set({ ...doc, updatedBy: req.admin!._id });
+  await post.save();
+  await recordRevision({ entity: 'post', id: post._id, before, after: snapshotOf(post), req, editor: 'restore' });
+  res.json({ post: serializePost(post), restoredVersion: rev.version });
+}));
+
 postsRouter.get('/:id', ah(async (req, res) => {
   res.json({ post: serializePost(await findPost(String(req.params.id))) });
 }));
 
-postsRouter.post('/', ah(async (req, res) => {
+postsRouter.post('/', requireFeature('blog.posts.create'), ah(async (req, res) => {
   const input = await validate(postSchema, req.body);
   const doc = toDoc(await withAuthors(input));
   await assertSlugFree(doc.slug);
   const post = await Post.create({ ...doc, createdBy: req.admin!._id, updatedBy: req.admin!._id });
+  await recordRevision({ entity: 'post', id: post._id, before: null, after: snapshotOf(post), req });
   res.status(201).json({ post: serializePost(post) });
 }));
 
@@ -246,12 +289,14 @@ postsRouter.put('/:id', ah(async (req, res) => {
   const input = await validate(postSchema, req.body);
   const doc = toDoc(await withAuthors(input));
   await assertSlugFree(doc.slug, String(post._id));
+  const before = snapshotOf(post);
   post.set({ ...doc, updatedBy: req.admin!._id });
   await post.save();
+  await recordRevision({ entity: 'post', id: post._id, before, after: snapshotOf(post), req });
   res.json({ post: serializePost(post) });
 }));
 
-postsRouter.post('/:id/duplicate', ah(async (req, res) => {
+postsRouter.post('/:id/duplicate', requireFeature('blog.posts.create'), ah(async (req, res) => {
   const src = await findPost(String(req.params.id));
   let slug = `${src.slug}-copy`.slice(0, 90);
   for (let i = 2; await Post.exists({ slug }); i++) slug = `${src.slug}-copy-${i}`.slice(0, 96);
@@ -271,8 +316,9 @@ postsRouter.post('/:id/duplicate', ah(async (req, res) => {
   res.status(201).json({ post: serializePost(post) });
 }));
 
-postsRouter.delete('/:id', ah(async (req, res) => {
+postsRouter.delete('/:id', requireFeature('blog.posts.delete'), ah(async (req, res) => {
   const post = await findPost(String(req.params.id));
   await post.deleteOne();
+  await deleteRevisions('post', post._id);
   res.status(204).end();
 }));

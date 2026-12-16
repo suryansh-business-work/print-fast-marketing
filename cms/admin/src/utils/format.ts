@@ -12,18 +12,67 @@ export function formatNumber(n: number | null | undefined): string {
   return new Intl.NumberFormat().format(n);
 }
 
+// Settings → Site preferences → Language & time: how dates read across the portal.
+export type DateFormatStyle = 'medium' | 'short' | 'long' | 'iso';
+export interface DisplayPreferences {
+  language?: string;
+  timeZone?: string;
+  dateFormat: DateFormatStyle;
+}
+let display: DisplayPreferences = { dateFormat: 'medium' };
+
+export function setDisplayPreferences(p: Partial<DisplayPreferences>) {
+  display = { ...display, ...p, language: p.language || undefined, timeZone: p.timeZone || undefined };
+}
+
+/** Loaded once at start-up (no sign-in needed) and again after Site preferences are saved. */
+export function loadDisplayPreferences() {
+  return fetch('/api/cms/preferences/display', { credentials: 'include' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((p: Partial<DisplayPreferences> | null) => {
+      if (p) setDisplayPreferences(p);
+    })
+    .catch(() => undefined);
+}
+if (typeof window !== 'undefined') void loadDisplayPreferences();
+
+const DATE_STYLES: Record<DateFormatStyle, Intl.DateTimeFormatOptions> = {
+  medium: { year: 'numeric', month: 'short', day: 'numeric' },
+  short: { year: 'numeric', month: '2-digit', day: '2-digit' },
+  long: { year: 'numeric', month: 'long', day: 'numeric' },
+  iso: { year: 'numeric', month: '2-digit', day: '2-digit' },
+};
+
+function dateParts(d: Date, withTime: boolean): string {
+  const tz = display.timeZone;
+  if (display.dateFormat === 'iso') {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat('en-CA', { ...DATE_STYLES.iso, ...(withTime ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}), timeZone: tz })
+        .formatToParts(d)
+        .map((p) => [p.type, p.value]),
+    );
+    return `${parts.year}-${parts.month}-${parts.day}${withTime ? ` ${parts.hour}:${parts.minute}` : ''}`;
+  }
+  const opts: Intl.DateTimeFormatOptions = { ...DATE_STYLES[display.dateFormat], ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}), timeZone: tz };
+  try {
+    return d.toLocaleString(display.language, opts);
+  } catch {
+    return d.toLocaleString(undefined, { ...opts, timeZone: undefined });
+  }
+}
+
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  return dateParts(d, false);
 }
 
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return dateParts(d, true);
 }
 
 export function timeAgo(iso: string | null | undefined): string {

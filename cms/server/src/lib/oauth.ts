@@ -110,7 +110,7 @@ export const oauthProvider: OAuthServerProvider = {
 };
 
 /** Access token or personal token -> the admin it acts for (active accounts only). */
-export async function resolveToken(token: string): Promise<{ user: AdminUserDoc; clientId: string; scopes: string[]; expiresAt: Date | null } | null> {
+export async function resolveToken(token: string): Promise<{ user: AdminUserDoc; clientId: string; scopes: string[]; expiresAt: Date | null; grantKind: 'oauth' | 'token'; grantName: string } | null> {
   if (!/^pf[ap]_[\w-]{20,}$/.test(token)) return null;
   const row = await McpSecret.findOne({ hash: sha256(token), kind: { $in: ['access', 'pat'] } });
   if (!row || (row.expiresAt && row.expiresAt < new Date())) return null;
@@ -122,7 +122,14 @@ export async function resolveToken(token: string): Promise<{ user: AdminUserDoc;
   if (!grant.lastUsedAt || Date.now() - grant.lastUsedAt.getTime() > 60_000) {
     await McpGrant.updateOne({ _id: grant._id }, { $set: { lastUsedAt: new Date() } });
   }
-  return { user, clientId: row.clientId, scopes: row.scopes, expiresAt: row.expiresAt ?? null };
+  return {
+    user,
+    clientId: row.clientId,
+    scopes: row.scopes,
+    expiresAt: row.expiresAt ?? null,
+    grantKind: grant.kind as 'oauth' | 'token',
+    grantName: grant.name || grant.clientId || '',
+  };
 }
 
 export async function revokeGrant(grantId: mongoose.Types.ObjectId) {

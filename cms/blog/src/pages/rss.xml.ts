@@ -1,7 +1,7 @@
-// /blog/rss.xml — RSS 2.0 feed of the 20 newest posts, written by hand (no deps).
+// /blog/rss.xml — RSS 2.0 feed of the newest posts (count: Settings → Site preferences), written by hand (no deps).
 import type { APIRoute } from 'astro';
 import { listPosts } from '../lib/cms';
-import { BLOG_DESCRIPTION, BLOG_TITLE, absolute, absoluteImage, blogHome, escapeXml, postAuthors, postPath } from '../lib/blog';
+import { BLOG_DESCRIPTION, BLOG_TITLE, absolute, blogPrefs, absoluteImage, blogHome, escapeXml, postAuthors, postPath } from '../lib/blog';
 
 const rfc822 = (iso: string | null | undefined) => {
   const d = iso ? new Date(iso) : new Date();
@@ -9,8 +9,11 @@ const rfc822 = (iso: string | null | undefined) => {
 };
 
 export const GET: APIRoute = async () => {
+  const prefs = blogPrefs();
+  // Settings → Site preferences → RSS feed off: 404 (the CMS sends visitors on).
+  if (!prefs.rssEnabled) return new Response('Not found', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   try {
-    const { items } = await listPosts({ limit: 20 });
+    const { items } = await listPosts({ limit: prefs.rssItems });
     const feedUrl = absolute('/blog/rss.xml');
 
     const itemsXml = items

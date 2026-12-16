@@ -53,6 +53,12 @@ export const config = {
     .map((pair) => pair.split('|').map((s) => s.trim()))
     .filter(([site, url]) => site && url)
     .map(([site, url]) => ({ site, url })),
+  /**
+   * Public IP of the web server, shown as the A / AAAA record value in Settings → Domains.
+   * Empty: resolved at runtime from the main site's own A record (lib/domains.ts).
+   */
+  serverIpv4: env('CMS_SERVER_IPV4'),
+  serverIpv6: env('CMS_SERVER_IPV6'),
   /** Origins of the hand-built sites. Builder pages are composed inside their live header/footer. */
   siteOrigins: {
     main: env('CMS_MAIN_ORIGIN', 'https://print-fast.com').replace(/\/+$/, ''),
