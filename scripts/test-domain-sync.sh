@@ -72,7 +72,8 @@ run_agent() {
 
 for PASS in 1 2; do
   OUT="$(run_agent 2>&1)" || { echo "$OUT"; fail "agent exited non-zero on pass ${PASS}"; }
-  REPORT="$(printf '%s\n' "$OUT" | awk '/^\{/{p=1} p')"
+  # The report is the top-level JSON object (from "{" to "}" at column 0); log lines follow it.
+  REPORT="$(printf '%s\n' "$OUT" | awk '/^\{/{p=1} p{print} p && /^\}/{exit}')"
   [[ -n "$REPORT" ]] || { echo "$OUT"; fail "no report printed on pass ${PASS}"; }
   jq -e . >/dev/null <<< "$REPORT" || { echo "$REPORT"; fail "report is not JSON on pass ${PASS}"; }
 
