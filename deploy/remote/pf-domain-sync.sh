@@ -40,7 +40,7 @@
 set -euo pipefail
 umask 022
 
-VERSION="1.0.0"
+VERSION="1.0.1"
 PF_CMS_URL="${PF_CMS_URL:-http://127.0.0.1:9004}"
 PF_TOKEN_FILE="${PF_TOKEN_FILE:-/etc/pf/domain-sync.token}"
 PF_STATE_DIR="${PF_STATE_DIR:-/var/lib/pf-domain-sync}"
@@ -500,10 +500,10 @@ collect_certs() {
     OUT="$(certbot certificates 2>/dev/null || true)"
   fi
   printf '%s\n' "$OUT" | awk '
-    /Certificate Name:/ { if (name != "") print name "\t" doms "\t" exp; name=$3; doms=""; exp="" }
+    /Certificate Name:/ { if (name != "") print name "\t" doms "\t" expiry; name=$3; doms=""; expiry="" }
     /Domains:/          { sub(/^[[:space:]]*Domains:[[:space:]]*/, ""); doms=$0 }
-    /Expiry Date:/      { sub(/^[[:space:]]*Expiry Date:[[:space:]]*/, ""); sub(/[[:space:]]*\(.*$/, ""); exp=$0 }
-    END                 { if (name != "") print name "\t" doms "\t" exp }
+    /Expiry Date:/      { sub(/^[[:space:]]*Expiry Date:[[:space:]]*/, ""); sub(/[[:space:]]*\(.*$/, ""); expiry=$0 }
+    END                 { if (name != "") print name "\t" doms "\t" expiry }
   ' | while IFS=$'\t' read -r NAME DOMS EXP; do
     local EPOCH DAYS
     EPOCH="$(date -u -d "$EXP" +%s 2>/dev/null || echo "")"

@@ -62,6 +62,9 @@ jobs:
       - name: Shell scripts parse
         run: bash -n deploy/remote/provision.sh && bash -n deploy/remote/mongo-setup.sh && bash -n deploy/remote/pf-domain-sync.sh
 
+      - name: Custom domains agent dry run
+        run: bash scripts/test-domain-sync.sh
+
       - name: Summary
         if: always()
         run: |
