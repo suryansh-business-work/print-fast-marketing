@@ -1,0 +1,6 @@
+# SSH host keys of the deploy VPS (public keys, safe to commit). The deploy trusts only these.
+# If the VPS is rebuilt: ssh-keyscan -t rsa,ecdsa,ed25519 <ip> > deploy/known_hosts, check the
+# fingerprints on the server (ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub), commit.
+31.220.49.107 ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFGJX7/3tLDh/qAlQUXaahsYe98iasijQShvjuK6/wLEb86ovFxwk1ul4Cuzs9hzmehB2PfnGUs8z9/hqsAQAf4=
+31.220.49.107 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ82VIjykmK0u0XEwk9B+z2/PNfmik6LQYsgALac3HMI
+31.220.49.107 ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDBeCneZxW/EAVKU9VSP6AgdmzLc95PNUH0KUVN0GA+Vc6qulOxPeL5Lp7BKC6gNOqYFJ2wTjt56hupbLLy4jDqC/YxzIjuthI+f8smYvsYsP28QjK0sCvfAnOR6Bruv1iyOGCqfrknBdA2j7/31j2xUuaL5889AjRW8C5zABlmJPjqmb1X407OaOPFfRKB3ZAl02ZAXYDAPbM52yFyeZI1hHXSagdGZPXw1/dOvZ+/86DulixFU58ulW+4CyP2E74ho4wPpb5JQTzTAdTPeng1N3pgGHvmmLklkQSHGw7z/H60/WPaSUCdei1ndKmPCpSDm9fH09i1/paanH4p/cMZwWlVy+09l3o0fbxUmrKJM/rsIn8LIbrsj/k+A96Jp3QFYOiOE1/mcJqufohF0h7I17yZSb54yd/RRN+r09qkEZRjwj1a5b2nqZfsPp9xRs4bNWZLkm9OldzYUwzypGQqXUJvKnuIYtv1sbEeOMmLVRkOVolp+DOLvVu8UeqLXhM=

@@ -370,7 +370,8 @@ if [[ "$PLAN_OK" == 1 ]]; then
       fi
     fi
     # Keep the newest 20 backups.
-    ls -1dt "${PF_STATE_DIR}"/backup/*/ 2>/dev/null | tail -n +21 | xargs -r rm -rf --
+    # || true: with no backups yet ls fails, and pipefail would end the run before the report.
+    { ls -1dt "${PF_STATE_DIR}"/backup/*/ 2>/dev/null | tail -n +21 | xargs -r rm -rf --; } || true
   fi
 fi
 
