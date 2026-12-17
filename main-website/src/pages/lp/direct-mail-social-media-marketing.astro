@@ -15,23 +15,8 @@ import {
 // the site-wide bundle leaves out; only this page pays for it.
 import '@fortawesome/fontawesome-free/css/regular.min.css';
 
-// ---------------------------------------------------------------------------
-// Campaign window. The urgency bar and its countdown badge both read from
-// here, so next season is a one-line change.
-// ---------------------------------------------------------------------------
-const APPROVAL_DEADLINE = '2026-11-13'; // Friday, Nov. 13 (Eastern time)
-const DEADLINE_LABEL = 'Friday, Nov. 13';
-
-/** Whole calendar days from today (in Eastern time) until `isoDate`. */
-const daysUntil = (isoDate: string, now = new Date()) => {
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(now);
-  return Math.round((Date.parse(isoDate) - Date.parse(today)) / 86_400_000);
-};
-
-const countdownLabel = (days: number) =>
-  days > 1 ? `(${days} days left)` : days === 1 ? '(1 day left)' : days === 0 ? '(Last day)' : '';
-
-const initialCountdown = countdownLabel(daysUntil(APPROVAL_DEADLINE));
+// The winter mail calendar is hidden from the public page. Set to true to bring it back.
+const SHOW_WINTER_CALENDAR = false;
 
 // Shared class strings. None of them sets a colour or size that a call site
 // overrides, so two utilities never compete for the same property.
@@ -73,29 +58,6 @@ const heroPoints = [
     link: { label: 'See how Mailbox Sync works', href: '#mailbox-sync' },
   },
   { text: 'A custom QR code on every card, plus a simple way to see what booked using the CRM you already run.' },
-];
-
-const calculatorFields = [
-  { id: 'calc-homes', label: 'Homes mailed per drop', value: 5000, min: 100, max: 1000000, step: 100 },
-  {
-    id: 'calc-rate',
-    label: 'Response rate (%)',
-    hint: 'ANA prospect-list range is roughly 2 to 5%. We start you at 2.',
-    value: 2,
-    min: 0,
-    max: 100,
-    step: 0.1,
-  },
-  { id: 'calc-close', label: 'Calls that turn into a sold job (%)', value: 40, min: 0, max: 100, step: 1 },
-  {
-    id: 'calc-ticket',
-    label: 'Average ticket ($)',
-    hint: 'Blend repairs, tune-ups and the occasional change-out.',
-    value: 650,
-    min: 0,
-    max: 1000000,
-    step: 10,
-  },
 ];
 
 const steps = [
@@ -454,21 +416,6 @@ const year = new Date().getFullYear();
 >
   <CampaignMeasurement slot="head" />
   <Fragment slot="header">
-    <!-- Urgency bar -->
-    <div class="bg-ink-900">
-      <p class={`${wrap} flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 py-2.5 text-center text-[13px] leading-[21px] text-ink-100 sm:text-[14px]`}>
-        <span>
-          Winter mail slots are filling. <strong class="font-bold text-white">Approve your card by {DEADLINE_LABEL}</strong> to land in mailboxes the first week of December.
-        </span>
-        <span
-          data-countdown
-          data-deadline={APPROVAL_DEADLINE}
-          hidden={!initialCountdown}
-          class="rounded-full bg-brand-500 px-2.5 py-[3px] text-xs font-bold uppercase leading-4 tracking-[0.06em] text-white"
-        >{initialCountdown}</span>
-      </p>
-    </div>
-
     <!-- Slim header: the only exits are the phone and the plan -->
     <header class="sticky top-0 z-50 border-b border-ink-100 bg-white">
       <div class={`${wrap} flex h-16 items-center justify-between gap-3 sm:h-[76px]`}>
@@ -861,63 +808,6 @@ const year = new Date().getFullYear();
     </div>
   </section>
 
-  <!-- ===================== CALCULATOR ===================== -->
-  <section class="py-9">
-    <div class={wrap}>
-      <p class={eyebrowLight}><i class="fa-solid fa-calculator text-brand-500" aria-hidden="true"></i> Run your own numbers</p>
-      <h2 class={`${h2} text-ink-900`}>What could one drop put on your board?</h2>
-      <p class={`${intro} text-ink-600`}>
-        Plug in your real numbers. The defaults sit at the conservative end of the ANA prospect-list range on purpose. If
-        it pencils out here, it pencils out.
-      </p>
-
-      <div class="mt-8 grid gap-[22px] lg:grid-cols-2" data-calculator>
-        <div class={`${card} space-y-4 px-7 pb-11 pt-7`}>
-          {calculatorFields.map((field) => (
-            <div>
-              <label for={field.id} class="lp-label">{field.label}</label>
-              {field.hint && <p class="lp-hint">{field.hint}</p>}
-              <input
-                id={field.id}
-                type="number"
-                inputmode="decimal"
-                value={field.value}
-                min={field.min}
-                max={field.max}
-                step={field.step}
-                class:list={['lp-input', field.hint ? 'mt-1.5' : 'mt-2']}
-              />
-            </div>
-          ))}
-        </div>
-
-        <div class="flex flex-col justify-center rounded-2xl bg-ink-900 p-6 text-white sm:p-8" aria-live="polite">
-          <dl>
-            <div class="space-y-1.5">
-              <div class="flex items-center justify-between gap-4">
-                <dt class="text-base text-ink-300">Calls and scans from one drop</dt>
-                <dd data-calc-calls class="text-[32px] font-extrabold leading-[1.2] text-brand-400">100</dd>
-              </div>
-              <div class="flex items-center justify-between gap-4">
-                <dt class="text-base text-ink-300">Sold jobs</dt>
-                <dd data-calc-jobs class="text-[32px] font-extrabold leading-[1.2] text-brand-400">40</dd>
-              </div>
-            </div>
-            <div class="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-white/10 pt-3">
-              <dt class="text-base font-semibold text-ink-100">Estimated revenue from one drop</dt>
-              <dd data-calc-revenue class="text-[38px] font-extrabold leading-[1.2] tracking-[-0.025em] text-white sm:text-[44px]">$26,000</dd>
-            </div>
-          </dl>
-          <p class="mt-2.5 text-[0.82rem] leading-[1.56] text-ink-300">
-            A planning tool, not a promise. Real results swing with your offer, your towns, your reviews and how fast your
-            CSRs answer. That's exactly what your Territory Plan pressure-tests before you spend a dime on postage.
-          </p>
-          <a href={PLAN} data-plan-link class={`${btnRed} mt-4 w-full`}>Pressure-test my real numbers</a>
-        </div>
-      </div>
-    </div>
-  </section>
-
   <!-- ===================== HOW IT WORKS ===================== -->
   <section class={sectionMuted}>
     <div class={wrap}>
@@ -1185,6 +1075,7 @@ const year = new Date().getFullYear();
   </section>
 
   <!-- ===================== WINTER CALENDAR ===================== -->
+  {SHOW_WINTER_CALENDAR && (
   <section class="bg-ink-900 py-9">
     <div class={wrap}>
       <p class={`${eyebrow} bg-brand-500/20 text-brand-200`}>
@@ -1209,6 +1100,7 @@ const year = new Date().getFullYear();
       </blockquote>
     </div>
   </section>
+  )}
 
   <!-- ===================== TRADES ===================== -->
   <section class="py-9">
@@ -1343,11 +1235,6 @@ const year = new Date().getFullYear();
     </div>
   </section>
 
-
-  // The page is static, so the earliest pickable day is set in the visitor's browser:
-  // today, Eastern time (the same clock the mail calendar runs on).
-  const startInput = document.getElementById('plan-start') as HTMLInputElement;
-  startInput.min = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
   <footer slot="footer" class="bg-ink-900 pb-12 pt-9">
     <div class={wrap}>
       <div class="grid gap-10 md:grid-cols-[1.4fr_1fr_1fr] md:gap-7">
@@ -1398,7 +1285,7 @@ const year = new Date().getFullYear();
       <p class="mt-4 border-t border-white/10 pt-4 text-[0.8rem] leading-[1.55] text-[#8a93a6]">
         <strong class="font-bold">Sources:</strong> Response and ROI figures from the ANA (Association of National
         Advertisers) Response Rate Report, 2024 and 2025 editions. Holiday mailing date from the U.S. Postal Service's
-        recommended 2026 holiday mailing deadlines. Calculator outputs are estimates for planning only. Last reviewed
+        recommended 2026 holiday mailing deadlines. Last reviewed
         October 21, 2026.
       </p>
       <p class="mt-4 border-t border-white/10 pt-4 text-[0.8rem] leading-[1.55] text-[#8a93a6]">
@@ -1436,9 +1323,6 @@ const year = new Date().getFullYear();
   .lp-choice:has(:checked) {
     @apply border-brand-500 bg-brand-50 shadow-[0_0_0_0.5px_#ED1C24,0_6px_14px_-6px_rgba(237,28,36,0.35)];
   }
-  .lp-radio {
-    @apply h-[18px] w-[18px] shrink-0 border-ink-300 text-brand-500 focus:ring-brand-500;
-  }
   .lp-check {
     @apply h-[18px] w-[18px] shrink-0 rounded-sm border-ink-300 text-brand-500 focus:ring-brand-500;
   }
@@ -1457,47 +1341,13 @@ const year = new Date().getFullYear();
 <script>
   import { submitTerritoryPlanToZoho } from '@config/zoho-territory-plan';
 
-  // --- Countdown badge -------------------------------------------------------
-  // The page is static, so the badge printed at build time is re-counted in the
-  // visitor's browser against the same Eastern-time deadline.
-  const badge = document.querySelector<HTMLElement>('[data-countdown]');
-  if (badge?.dataset.deadline) {
-    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
-    const days = Math.round((Date.parse(badge.dataset.deadline) - Date.parse(today)) / 86_400_000);
-    const label = days > 1 ? `(${days} days left)` : days === 1 ? '(1 day left)' : days === 0 ? '(Last day)' : '';
-    badge.textContent = label;
-    badge.hidden = !label;
-  }
-
-  // --- Calculator ------------------------------------------------------------
-  const calc = document.querySelector<HTMLElement>('[data-calculator]');
-  const calcFields = ['calc-homes', 'calc-rate', 'calc-close', 'calc-ticket'].map(
-    (id) => document.getElementById(id) as HTMLInputElement,
-  );
-  const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
-  const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-
-  const readCalc = () => {
-    const [homes, rate, close, ticket] = calcFields.map((input) => Math.max(0, Number(input.value) || 0));
-    const calls = Math.round(homes * (rate / 100));
-    const jobs = Math.round(calls * (close / 100));
-    return { homes, rate, close, ticket, calls, jobs, revenue: jobs * ticket };
-  };
-
-  const renderCalc = () => {
-    const { calls, jobs, revenue } = readCalc();
-    calc!.querySelector('[data-calc-calls]')!.textContent = whole.format(calls);
-    calc!.querySelector('[data-calc-jobs]')!.textContent = whole.format(jobs);
-    calc!.querySelector('[data-calc-revenue]')!.textContent = money.format(revenue);
-  };
-
-  if (calc) {
-    calcFields.forEach((input) => input.addEventListener('input', renderCalc));
-    renderCalc();
-  }
-
   // --- Territory Plan form ---------------------------------------------------
   const form = document.getElementById('plan-form') as HTMLFormElement;
+
+  // The page is static, so the earliest pickable day is set in the visitor's browser:
+  // today, Eastern time (the same clock the mail calendar runs on).
+  const startInput = document.getElementById('plan-start') as HTMLInputElement;
+  startInput.min = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
   const stepOne = form.querySelector<HTMLFieldSetElement>('[data-step="1"]')!;
   const stepTwo = form.querySelector<HTMLFieldSetElement>('[data-step="2"]')!;
   const progress = document.querySelector<HTMLElement>('[data-plan-progress]')!;
