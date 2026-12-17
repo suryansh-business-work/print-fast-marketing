@@ -8,8 +8,12 @@
 // probe described in `zoho-contact.ts`, and cross-checked against the form's
 // exported HTML. What the probe showed beyond the export:
 //
-// - Radio and dropdown values must match Zoho's option text exactly. The
+// - Dropdown and checkbox values must match Zoho's option text exactly. The
 //   page's earlier "First week of December" was refused outright.
+// - The old "landing window" radio is switched off in Zoho and replaced by a
+//   mandatory date field, "Date", in the form MMMM-dd-yyyy ("December-05-2026").
+//   "Dec-05-2026" and "December-5-2026" are refused; any year is accepted
+//   (checked 2026-12-17). Do not send "Radio" any more.
 // - The phone number must be digits only; "(555) 010-0000" is refused.
 // - The email needs a dot in its domain, and so does the website. The website
 //   does not need a scheme: "example.com" is accepted.
@@ -41,7 +45,21 @@ export const ZOHO_TRADES = [
   'Home Care/Senior Services',
 ] as const;
 
-export const ZOHO_LANDING_WINDOWS = ['First week of Dec.', 'Right after New Year', 'Spring push', 'Not sure yet'] as const;
+const MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+] as const;
+
+/**
+ * "2026-12-05", as the page's date input gives it, as Zoho's "December-05-2026".
+ * Zoho's "Date" field wants exactly MMMM-dd-yyyy. Exported for testing.
+ */
+export const zohoLandingDate = (isoDate: string): string => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  const month = match ? MONTH_NAMES[Number(match[2]) - 1] : undefined;
+  if (!match || !month) throw new Error(`Not a YYYY-MM-DD date: ${isoDate}`);
+  return `${month}-${match[3]}-${match[1]}`;
+};
 
 export const ZOHO_AD_CHANNELS = [
   'Meta (Facebook and Instagram)',
@@ -63,13 +81,14 @@ export const ZOHO_AD_SPEND = [
 ] as const;
 
 /**
- * One Territory Plan request. Mandatory in Zoho: trade, towns, landing window,
+ * One Territory Plan request. Mandatory in Zoho: trade, towns, landing date,
  * both halves of the name, email, phone, company and the terms box.
  */
 export interface TerritoryPlanInput {
   trade: string;
   towns: string;
-  landing: string;
+  /** Preferred start date, as the date input gives it: YYYY-MM-DD. */
+  startDate: string;
   channels: string[];
   spend?: string;
   firstName: string;
@@ -97,7 +116,7 @@ export const buildTerritoryPlanFormData = (input: TerritoryPlanInput): FormData 
 
   data.append('Dropdown', input.trade);
   data.append('SingleLine1', input.towns.trim());
-  data.append('Radio', input.landing);
+  data.append('Date', zohoLandingDate(input.startDate));
   for (const channel of input.channels) data.append('Checkbox', channel);
   if (input.spend) data.append('Dropdown1', input.spend);
 

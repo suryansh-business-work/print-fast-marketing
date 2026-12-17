@@ -8,7 +8,6 @@ import { mainHref } from '@config/sites';
 import {
   ZOHO_AD_CHANNELS,
   ZOHO_AD_SPEND,
-  ZOHO_LANDING_WINDOWS,
   ZOHO_MAIL_ONLY_CHANNEL,
   ZOHO_TRADES,
 } from '@config/zoho-territory-plan';
@@ -631,17 +630,11 @@ const year = new Date().getFullYear();
                   />
                 </div>
 
-                <fieldset class="mt-4">
-                  <legend class="lp-label">When do you want cards landing?</legend>
-                  <div class="mt-3 grid grid-cols-2 gap-2">
-                    {ZOHO_LANDING_WINDOWS.map((option, index) => (
-                      <label class="lp-choice">
-                        <input type="radio" name="landing" value={option} checked={index === 0} required class="lp-radio" />
-                        {option}
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
+                <div class="mt-4">
+                  <label for="plan-start" class="lp-label">Preferred start date</label>
+                  <p class="lp-hint">The day you'd like your first cards landing.</p>
+                  <input id="plan-start" name="startDate" type="date" required class="lp-input mt-1.5" />
+                </div>
 
                 <fieldset class="mt-4">
                   <legend class="lp-label">Add Mailbox Sync ads?</legend>
@@ -1350,6 +1343,11 @@ const year = new Date().getFullYear();
     </div>
   </section>
 
+
+  // The page is static, so the earliest pickable day is set in the visitor's browser:
+  // today, Eastern time (the same clock the mail calendar runs on).
+  const startInput = document.getElementById('plan-start') as HTMLInputElement;
+  startInput.min = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date());
   <footer slot="footer" class="bg-ink-900 pb-12 pt-9">
     <div class={wrap}>
       <div class="grid gap-10 md:grid-cols-[1.4fr_1fr_1fr] md:gap-7">
@@ -1572,7 +1570,7 @@ const year = new Date().getFullYear();
       await submitTerritoryPlanToZoho({
         trade: String(data.get('trade')),
         towns: String(data.get('towns')),
-        landing: String(data.get('landing')),
+        startDate: String(data.get('startDate')),
         channels: data.getAll('channels').map(String),
         spend: String(data.get('spend') ?? ''),
         firstName: String(data.get('firstName')),
