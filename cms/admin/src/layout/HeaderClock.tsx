@@ -3,7 +3,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { Box, Button, Divider, Popover, Typography } from '@mui/material';
 import { DateCalendar } from '@mui/x-date-pickers/DateCalendar';
 import AccessTimeOutlinedIcon from '@mui/icons-material/AccessTimeOutlined';
-import dayjs from 'dayjs';
+import dayjs, { type Dayjs } from 'dayjs';
 import { useFeatures } from '../features/FeaturesContext';
 import { getDisplayPreferences, subscribeDisplayPreferences } from '../utils/format';
 import { deviceZone, describeZone } from '../utils/timeZones';
@@ -40,6 +40,7 @@ export default function HeaderClock() {
   const display = useSyncExternalStore(subscribeDisplayPreferences, getDisplayPreferences);
   const now = useNow();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [picked, setPicked] = useState<Dayjs | null>(null);
 
   if (!on('header.clock')) return null;
 
@@ -90,7 +91,10 @@ export default function HeaderClock() {
       <Popover
         open={!!anchor}
         anchorEl={anchor}
-        onClose={() => setAnchor(null)}
+        onClose={() => {
+          setAnchor(null);
+          setPicked(null);
+        }}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{ paper: { sx: { mt: 1, width: 340, maxWidth: 'calc(100vw - 24px)' } } }}
@@ -109,10 +113,14 @@ export default function HeaderClock() {
           )}
         </Box>
         <Divider />
-        {/* Read-only: this is a "what day is it" view, not a date field. */}
-        <DateCalendar readOnly value={dayjs(todayKey)} referenceDate={dayjs(todayKey)} sx={{ width: '100%', maxHeight: 340 }} />
+        {/* Browse any month and tap a day to highlight it; nothing is saved. Today stays ringed. */}
+        <DateCalendar value={picked} onChange={(d) => setPicked(d)} referenceDate={dayjs(todayKey)} showDaysOutsideCurrentMonth fixedWeekNumber={6} sx={{ width: '100%' }} />
         <Divider />
-        <Box sx={{ p: 1, display: 'flex', justifyContent: 'flex-end' }}>
+        <Box sx={{ p: 1, display: 'flex', alignItems: 'center' }}>
+          <Button size="small" onClick={() => setPicked(dayjs(todayKey))} disabled={picked?.format('YYYY-MM-DD') === todayKey}>
+            Today
+          </Button>
+          <Box sx={{ flex: 1 }} />
           <Button component={RouterLink} to="/settings/preferences" size="small" onClick={() => setAnchor(null)}>
             Change time zone
           </Button>

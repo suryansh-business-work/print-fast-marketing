@@ -11,6 +11,11 @@ const schema = new Schema(
     /** Virtual folder (MediaFolder). Moving never changes the file's URL. */
     folder: { type: Schema.Types.ObjectId, ref: 'MediaFolder', default: null, index: true },
     uploadedBy: { type: Schema.Types.ObjectId, ref: 'AdminUser', default: null },
+    /** Where the bytes live: this server's uploads volume, or ImageKit (lib/storage.ts). */
+    provider: { type: String, enum: ['vps', 'imagekit'], default: 'vps' },
+    /** ImageKit fileId and CDN URL; empty for files on the VPS. */
+    remoteId: { type: String, default: '' },
+    remoteUrl: { type: String, default: '' },
   },
   { timestamps: true },
 );
@@ -22,7 +27,8 @@ export const mediaUrl = (filename: string) => `/media/${filename}`;
 
 export const serializeMedia = (m: MediaDoc) => ({
   id: String(m._id),
-  url: mediaUrl(m.filename),
+  url: m.provider === 'imagekit' && m.remoteUrl ? m.remoteUrl : mediaUrl(m.filename),
+  provider: (m.provider as 'vps' | 'imagekit') || 'vps',
   filename: m.filename,
   originalName: m.originalName,
   mime: m.mime,

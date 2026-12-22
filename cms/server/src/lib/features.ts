@@ -132,8 +132,46 @@ export const FEATURES: FeatureDef[] = [
     description: 'Individual options inside Settings → Site preferences.',
     children: [{ key: 'preferences.timezone', label: 'Time zone picker (and the time zone used for dates)' }],
   },
+  {
+    key: 'search',
+    label: 'Search',
+    description: 'The search box in the top bar (Ctrl+K) and the search in Settings.',
+    children: [
+      { key: 'search.posts', label: 'Find blog posts' },
+      { key: 'search.pages', label: 'Find pages' },
+      { key: 'search.submissions', label: 'Find form submissions' },
+      { key: 'search.media', label: 'Find media files' },
+      { key: 'search.settings', label: 'Find settings and menu items' },
+    ],
+  },
+  {
+    key: 'digest',
+    label: 'Reports by email and Slack',
+    description: 'Settings → Reports: the dashboard summary sent daily or weekly.',
+    children: [
+      { key: 'digest.email', label: 'Send by email' },
+      { key: 'digest.slack', label: 'Send to Slack (channel picker or webhook)' },
+      { key: 'digest.schedule', label: 'Automatic daily / weekly schedule', description: 'Off: reports go out only when someone clicks “Send now”.' },
+      { key: 'digest.preview', label: 'Preview of the report' },
+      { key: 'digest.sendNow', label: '“Send now” and “Send me a test”' },
+    ],
+  },
   { key: 'social', label: 'Social (coming soon)', description: 'The Social entry in the sidebar and its preview page.' },
-  { key: 'media', label: 'Media library' },
+  {
+    key: 'media',
+    label: 'Media library',
+    children: [
+      {
+        key: 'media.storage',
+        label: 'Media storage tab (Settings → Media storage)',
+        description: 'Choose where uploads are kept. Off: files always go to this server.',
+        children: [
+          { key: 'media.storage.imagekit', label: 'ImageKit as a storage option' },
+          { key: 'media.storage.mcp', label: 'Separate storage choice for AI apps (MCP uploads)' },
+        ],
+      },
+    ],
+  },
   {
     key: 'seo',
     label: 'SEO & GEO',

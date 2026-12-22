@@ -8,6 +8,7 @@ import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
 import SmartToyOutlinedIcon from '@mui/icons-material/SmartToyOutlined';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
 import Logo from '../../components/Logo';
+import AccessPicker from '../../components/AccessPicker';
 import { api, ApiError, errorMessage } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import type { ConnectRequest, Permission } from '../../types';
@@ -55,6 +56,7 @@ export default function ConnectPage() {
   const [expired, setExpired] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<'approve' | 'deny' | null>(null);
+  const [access, setAccess] = useState<string[] | null>(null);
 
   useEffect(() => {
     document.title = 'Connect an AI app · PrintFast CMS';
@@ -77,7 +79,7 @@ export default function ConnectPage() {
     setBusy(action);
     setError(null);
     try {
-      const { redirect } = await api.post<{ redirect: string }>(`/connections/requests/${encodeURIComponent(id ?? '')}/${action}`);
+      const { redirect } = await api.post<{ redirect: string }>(`/connections/requests/${encodeURIComponent(id ?? '')}/${action}`, action === 'approve' ? { access } : undefined);
       window.location.assign(redirect);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) setExpired(true);
@@ -152,8 +154,13 @@ export default function ConnectPage() {
         <Typography color="text.secondary">Nothing: your account has no blog, page or form permissions to share.</Typography>
       )}
 
+      <Typography variant="subtitle1" component="h2" sx={{ mt: 2.5, mb: 1 }}>
+        Limit what it may do
+      </Typography>
+      <AccessPicker value={access} onChange={setAccess} groups={request.accessGroups} presets={request.accessPresets} />
+
       <Alert severity="warning" icon={<WarningAmberOutlinedIcon />} sx={{ mt: 2.5 }}>
-        The AI can make changes as you, including publishing. You can disconnect it any time under <strong>Settings → AI connections</strong>.
+        With full access the AI can make changes as you, including publishing. You can disconnect it any time under <strong>Settings → AI connections</strong>.
       </Alert>
 
       {!request.canApprove && (

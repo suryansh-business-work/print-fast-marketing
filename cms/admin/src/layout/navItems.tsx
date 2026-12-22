@@ -8,6 +8,7 @@ import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
 import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import MenuOpenOutlinedIcon from '@mui/icons-material/MenuOpenOutlined';
+import CalendarMonthOutlinedIcon from '@mui/icons-material/CalendarMonthOutlined';
 import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
 import type { Permission } from '../types';
 
@@ -53,6 +54,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: 'Navigation', to: '/navigation', icon: <MenuOpenOutlinedIcon />, any: ['pages', 'settings'], feature: 'navigation' },
   { label: 'Form submissions', to: '/submissions', icon: <InboxOutlinedIcon />, any: ['forms'], feature: 'forms' },
   { label: 'Media library', to: '/media', icon: <PhotoLibraryOutlinedIcon />, any: ['blogs', 'pages', 'settings'], feature: 'media' },
+  { label: 'Activity calendar', to: '/calendar', icon: <CalendarMonthOutlinedIcon />, feature: 'dashboard.calendar' },
   { label: 'Social', to: '/social', icon: <ShareOutlinedIcon />, feature: 'social', badge: 'Soon' },
   { label: 'Settings', to: '/settings', icon: <SettingsOutlinedIcon />, any: ['settings', 'admins'] },
 ];

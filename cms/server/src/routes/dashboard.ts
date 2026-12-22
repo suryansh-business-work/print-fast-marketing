@@ -72,11 +72,19 @@ function pathOf(url: string) {
   }
 }
 
-dashboardRouter.get('/', ah(async (req, res) => {
-  const canBlogs = hasPermission(req, 'blogs');
-  const canForms = hasPermission(req, 'forms');
-  const canPages = hasPermission(req, 'pages');
-  const canSettings = hasPermission(req, 'settings');
+export interface DashboardAccess {
+  blogs: boolean;
+  forms: boolean;
+  pages: boolean;
+  settings: boolean;
+}
+
+/** The numbers, charts and insights of the dashboard for the last `days` days, limited to what `can` allows. Also used by the emailed / Slack report. */
+export async function buildDashboard(asked: number, can: DashboardAccess) {
+  const canBlogs = can.blogs;
+  const canForms = can.forms;
+  const canPages = can.pages;
+  const canSettings = can.settings;
 
   // Settings → Advanced → Dashboard: each block is its own switch; a block that is off is not computed.
   const F = {
@@ -92,7 +100,6 @@ dashboardRouter.get('/', ah(async (req, res) => {
   };
   const ins = F.insights;
 
-  const asked = Number(req.query.days);
   const days = (RANGES as readonly number[]).includes(asked) ? asked : 30;
   const timeZone = preferencesNow().locale.timeZone || 'UTC';
   const now = Date.now();
@@ -108,8 +115,9 @@ dashboardRouter.get('/', ah(async (req, res) => {
     subDaily, subByForm, subByWeekday, subByPage, subByStatus, prevCount, oldestUnread,
     postMonthly, postsNoMeta, postsNoCover, oldestDraft, lastPublished,
     pageGroups, pageMonthly, pagesNoMeta,
-    settingsDoc, scheduledPosts,
+    settingsDoc, scheduledPosts, postsInRange, pagesInRange,
   ] = await Promise.all([
+
     Post.countDocuments({ status: 'published', publishedAt: { $lte: new Date(now) } }),
     Post.countDocuments({ status: 'draft' }),
     Submission.countDocuments({}),
@@ -134,6 +142,8 @@ dashboardRouter.get('/', ah(async (req, res) => {
     canPages && ins ? Page.countDocuments({ status: 'published', ...noText }) : 0,
     (canForms || canSettings) && ins ? getSettingsDoc() : null,
     canBlogs && (F.stats || F.recent || ins) ? Post.countDocuments({ status: 'published', publishedAt: { $gt: new Date(now) } }) : 0,
+    canBlogs && F.stats ? Post.countDocuments({ status: 'published', publishedAt: { $gte: from, $lte: new Date(now) } }) : 0,
+    canPages && F.stats ? Page.countDocuments({ status: 'published', publishedAt: { $gte: from, $lte: new Date(now) } }) : 0,
   ]);
 
   // --- Pages -------------------------------------------------------------------------
@@ -268,12 +278,12 @@ dashboardRouter.get('/', ah(async (req, res) => {
   }
   insights.sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
 
-  res.json({
+  return {
     range: { days, from: from.toISOString(), to: new Date(now).toISOString(), timeZone },
     blogEnabled: blogOn,
-    posts: { published, draft, scheduled: scheduledPosts, total: published + draft + scheduledPosts },
+    posts: { published, draft, scheduled: scheduledPosts, total: published + draft + scheduledPosts, publishedInRange: postsInRange },
     submissions: { total, unread, last7Days, inRange: canForms ? inRange : 0, previous: canForms ? prevCount : 0 },
-    pages: F.stats || F.content ? pages : null,
+    pages: F.stats || F.content ? (pages ? { ...pages, publishedInRange: pagesInRange } : pages) : null,
     charts: {
       submissionsByDay: F.trend ? submissionsByDay : null,
       submissionsByForm: canForms && F.forms ? subByForm.map((f) => ({ form: f._id, count: f.n })) : null,
@@ -286,7 +296,20 @@ dashboardRouter.get('/', ah(async (req, res) => {
     features: F,
     recentSubmissions: recentSubmissions.map(serializeSubmission),
     recentPosts: recentPosts.map((p) => serializePost(p, false)),
-  });
+  };
+}
+
+export type DashboardData = Awaited<ReturnType<typeof buildDashboard>>;
+
+dashboardRouter.get('/', ah(async (req, res) => {
+  res.json(
+    await buildDashboard(Number(req.query.days), {
+      blogs: hasPermission(req, 'blogs'),
+      forms: hasPermission(req, 'forms'),
+      pages: hasPermission(req, 'pages'),
+      settings: hasPermission(req, 'settings'),
+    }),
+  );
 }));
 
 // ---------------------------------------------------------------------------

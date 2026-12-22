@@ -31,6 +31,8 @@ const grantSchema = new Schema(
     clientId: { type: String, default: '' },
     name: { type: String, default: '' },
     scopes: { type: [String], default: [] },
+    /** Access groups (lib/mcpAccess.ts) this connection is limited to. Absent = full access. */
+    access: { type: [String], default: undefined },
     lastUsedAt: { type: Date, default: null },
     expiresAt: { type: Date, default: null },
     revokedAt: { type: Date, default: null },

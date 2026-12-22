@@ -3,6 +3,7 @@ import { AdminUser, effectivePermissions, type AdminUserDoc, type Permission } f
 import { HttpError } from '../lib/http.js';
 import { readSession, SESSION_COOKIE } from '../lib/session.js';
 import { resolveToken } from '../lib/oauth.js';
+import { INTERNAL_HEADER, INTERNAL_SECRET } from '../lib/mcpAccess.js';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -30,6 +31,10 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     if (bearer) {
       const found = await resolveToken(bearer);
       if (!found) throw new HttpError(401, 'Invalid or expired token');
+      // A connection limited to some access groups works only through MCP (which hides the other tools).
+      if (found.access && req.get(INTERNAL_HEADER) !== INTERNAL_SECRET) {
+        throw new HttpError(403, 'This connection is limited to chosen actions and can only be used through MCP');
+      }
       req.admin = found.user;
       // lib/mcp.ts marks its loopback calls; any other bearer call is a direct API client.
       req.via = req.get(VIA_HEADER) === 'mcp' || found.grantKind === 'oauth' ? 'mcp' : 'api';

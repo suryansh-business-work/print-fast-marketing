@@ -13,6 +13,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { SECTION_TYPES, SITES } from './pageSchema.js';
+import { ACCESS_GROUPS, ALWAYS_ALLOWED, INTERNAL_HEADER, INTERNAL_SECRET, toolAllowed } from './mcpAccess.js';
 
 const API = `http://127.0.0.1:${config.port}/api/cms`;
 
@@ -32,6 +33,7 @@ async function call(token: string, method: string, path: string, body?: unknown 
       authorization: `Bearer ${token}`,
       // Revision history credits these changes to "MCP" (middleware/auth.ts).
       'x-pf-via': 'mcp',
+      [INTERNAL_HEADER]: INTERNAL_SECRET,
       ...extraHeaders,
       ...(body !== undefined && !isForm ? { 'content-type': 'application/json' } : {}),
     },
@@ -141,6 +143,9 @@ function isPrivate(ip: string) {
   return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80') || v.startsWith('ff');
 }
 
+/** upload_media accepts files up to this size as base64 inside the MCP request. */
+const MAX_INLINE_UPLOAD = 10 * 1024 * 1024;
+
 async function download(url: string): Promise<{ data: Blob; name: string }> {
   let current = url;
   for (let hop = 0; hop < 4; hop++) {
@@ -216,7 +221,7 @@ const seoFields = {
 };
 
 // ---------------------------------------------------------------------------
-export function buildMcpServer(token: string) {
+export function buildMcpServer(token: string, access: string[] | null = null) {
   const server = new McpServer(
     { name: 'printfast-cms', title: 'PrintFast CMS', version: '1.0.0' },
     {
@@ -227,17 +232,20 @@ export function buildMcpServer(token: string) {
 
   const tool = <S extends z.ZodRawShape>(
     name: string,
-    meta: { title: string; description: string; readOnly?: boolean; destructive?: boolean },
+    meta: { title: string; description: string; readOnly?: boolean; destructive?: boolean; fileParams?: string[] },
     shape: S,
     run: (args: z.objectOutputType<S, z.ZodTypeAny>) => Promise<CallToolResult>,
   ) =>
-    server.registerTool(
+    // A connection limited to some access groups (lib/mcpAccess.ts) is not even offered the other tools.
+    !toolAllowed(name, access) ? undefined : server.registerTool(
       name,
       {
         title: meta.title,
         description: meta.description,
         inputSchema: shape,
         annotations: { readOnlyHint: !!meta.readOnly, destructiveHint: !!meta.destructive, openWorldHint: false },
+        // ChatGPT: lets a chat attachment arrive as {download_url, file_id} in the named parameters.
+        ...(meta.fileParams ? { _meta: { 'openai/fileParams': meta.fileParams } } : {}),
       },
       (async (args: z.objectOutputType<S, z.ZodTypeAny>) => {
         try {
@@ -254,6 +262,10 @@ export function buildMcpServer(token: string) {
   tool('whoami', { title: 'Who am I', description: 'The PrintFast admin this connection acts for and what they may change.', readOnly: true }, {}, async () =>
     ok(await call(t, 'GET', '/auth/me')),
   );
+  tool('my_access', { title: 'What this connection may do', description: 'The actions this AI connection is allowed (set in the CMS under Settings → AI connections). Tools outside it are not offered.', readOnly: true }, {}, async () => {
+    const groups = ACCESS_GROUPS.filter((g) => !access || access.includes(g.key));
+    return ok({ fullAccess: !access, allowed: groups.map((g) => ({ key: g.key, label: g.label, tools: g.tools })), alwaysAllowed: ALWAYS_ALLOWED }, access ? 'Limited access. Ask the site owner to widen it in Settings → AI connections if you need more.' : 'Full access: everything this admin may do.');
+  });
   tool('section_reference', { title: 'Section reference', description: 'Fields of every page section type, and how pages, imports and posts work. Read this before creating or editing pages.', readOnly: true }, {}, async () =>
     ({ content: [{ type: 'text', text: SECTION_GUIDE }] }),
   );
@@ -563,11 +575,45 @@ export function buildMcpServer(token: string) {
     url: z.string().url(),
     filename: z.string().max(150).optional(),
     folder: z.string().optional().describe('Folder id'),
+    storage: z.enum(['default', 'vps', 'imagekit']).default('default').describe('Where to keep it: the site default, this server (vps) or ImageKit'),
   }, async (a) => {
     const { data, name } = await download(a.url);
     const form = new FormData();
     form.append('file', data, a.filename || name);
-    const res = await call(t, 'POST', `/media${qs({ folder: a.folder })}`, form);
+    const res = await call(t, 'POST', `/media${qs({ folder: a.folder, storage: a.storage === 'default' ? undefined : a.storage })}`, form);
+    const file = res.file as Json;
+    return ok({ ...file, absoluteUrl: file?.url?.startsWith('/') ? config.publicUrl + file.url : file?.url });
+  });
+
+  tool('upload_media', {
+    title: 'Upload a file from the chat',
+    description:
+      'Save a file the user attached in the chat (or any file you have) into the media library and get its URL for pages and posts. Give the file as base64 in "data" (a data: URL also works), or as "file" with a download_url when the app provides one. Up to about 10 MB; for bigger files or public links use upload_media_from_url. Images are checked and renamed safely. Result has url (/media/... or an ImageKit link) to use in coverImage, image sections and ogImage.',
+    fileParams: ['file'],
+  }, {
+    filename: z.string().min(1).max(150).describe('Name with extension, e.g. "banner.png"'),
+    data: z.string().optional().describe('The file as base64 text, or a data:<mime>;base64,... URL'),
+    file: z.object({ download_url: z.string().url(), file_id: z.string().optional() }).passthrough().optional().describe('A chat attachment reference ({download_url, file_id}) from apps that pass files this way'),
+    folder: z.string().optional().describe('Folder id'),
+    storage: z.enum(['default', 'vps', 'imagekit']).default('default').describe('Where to keep it: the site default, this server (vps) or ImageKit'),
+  }, async (a) => {
+    let data: Blob;
+    let name = a.filename;
+    if (a.data) {
+      const m = /^data:([^;,]+)?(;base64)?,/i.exec(a.data);
+      const b64 = (m ? a.data.slice(m[0].length) : a.data).replace(/\s+/g, '');
+      if (!/^[A-Za-z0-9+/_-]*={0,2}$/.test(b64) || !b64) throw new Error('"data" must be base64 text');
+      const buf = Buffer.from(b64.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+      if (buf.length > MAX_INLINE_UPLOAD) throw new Error('Too large to send inline (limit about 10 MB). Use upload_media_from_url with a public link instead.');
+      data = new Blob([buf as BlobPart], { type: m?.[1] || 'application/octet-stream' });
+    } else if (a.file?.download_url) {
+      data = (await download(a.file.download_url)).data;
+    } else {
+      throw new Error('Send the file as "data" (base64) or "file" ({download_url}).');
+    }
+    const form = new FormData();
+    form.append('file', data, name);
+    const res = await call(t, 'POST', `/media${qs({ folder: a.folder, storage: a.storage === 'default' ? undefined : a.storage })}`, form);
     const file = res.file as Json;
     return ok({ ...file, absoluteUrl: file?.url?.startsWith('/') ? config.publicUrl + file.url : file?.url });
   });

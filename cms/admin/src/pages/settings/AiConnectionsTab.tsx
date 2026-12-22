@@ -31,12 +31,14 @@ import {
 import ContentCopyOutlinedIcon from '@mui/icons-material/ContentCopyOutlined';
 import KeyOutlinedIcon from '@mui/icons-material/KeyOutlined';
 import LinkOffOutlinedIcon from '@mui/icons-material/LinkOffOutlined';
+import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import AddIcon from '@mui/icons-material/Add';
 import FormTextField from '../../components/FormTextField';
+import AccessPicker from '../../components/AccessPicker';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useNotify } from '../../components/Notify';
 import { api, errorMessage } from '../../api/client';
-import type { ConnectionsData, McpGrant } from '../../types';
+import type { AccessGroup, AccessPreset, ConnectionsData, McpGrant } from '../../types';
 import { formatDate, timeAgo } from '../../utils/format';
 import { applyServerErrors, FORM_MODES } from '../../utils/forms';
 import { brand } from '../../theme';
@@ -98,8 +100,58 @@ function CopyField({ label, value, monospace }: { label: string; value: string; 
   );
 }
 
-function NewTokenDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (token: string, item: McpGrant) => void }) {
+interface AccessCatalog {
+  groups: AccessGroup[];
+  presets: AccessPreset[];
+}
+
+/** "Full access" or "12 of 31 actions". */
+function AccessChip({ grant, total }: { grant: McpGrant; total: number }) {
+  return (
+    <Typography variant="caption" sx={{ display: 'block', color: grant.access ? '#7a4100' : 'text.secondary' }}>
+      {grant.access ? `Limited: ${grant.access.length} of ${total} actions` : 'Full access'}
+    </Typography>
+  );
+}
+
+function EditAccessDialog({ grant, catalog, onClose, onSaved }: { grant: McpGrant | null; catalog: AccessCatalog; onClose: () => void; onSaved: () => void }) {
+  const notify = useNotify();
+  const [access, setAccess] = useState<string[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => setAccess(grant?.access ?? null), [grant]);
+  const save = async () => {
+    if (!grant) return;
+    setSaving(true);
+    try {
+      await api.patch(`/connections/${grant.id}`, { access });
+      notify('Access updated');
+      onSaved();
+    } catch (err) {
+      notify(errorMessage(err), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Dialog open={!!grant} onClose={saving ? undefined : onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>What can {grant?.name} do?</DialogTitle>
+      <DialogContent>
+        <Box sx={{ pt: 1 }}>
+          <AccessPicker value={access} onChange={setAccess} groups={catalog.groups} presets={catalog.presets} />
+          <Alert severity="info" sx={{ mt: 2 }}>Takes effect on the app's next request. Actions that are switched off are no longer offered to it at all.</Alert>
+        </Box>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button color="inherit" onClick={onClose} disabled={saving}>Cancel</Button>
+        <Button variant="contained" onClick={() => void save()} disabled={saving}>Save access</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function NewTokenDialog({ open, onClose, onCreated, catalog }: { open: boolean; onClose: () => void; onCreated: (token: string, item: McpGrant) => void; catalog: AccessCatalog }) {
   const [error, setError] = useState<string | null>(null);
+  const [access, setAccess] = useState<string[] | null>(null);
   const { control, handleSubmit, reset, setError: setFieldError, formState } = useForm<TokenValues>({
     ...FORM_MODES,
     resolver: yupResolver(tokenSchema),
@@ -109,6 +161,7 @@ function NewTokenDialog({ open, onClose, onCreated }: { open: boolean; onClose: 
   useEffect(() => {
     if (open) {
       setError(null);
+      setAccess(null);
       reset({ name: '', days: 90 });
     }
   }, [open, reset]);
@@ -116,7 +169,7 @@ function NewTokenDialog({ open, onClose, onCreated }: { open: boolean; onClose: 
   const submit = handleSubmit(async (v) => {
     setError(null);
     try {
-      const res = await api.post<{ token: string; item: McpGrant }>('/connections/tokens', { name: v.name.trim(), days: v.days || null });
+      const res = await api.post<{ token: string; item: McpGrant }>('/connections/tokens', { name: v.name.trim(), days: v.days || null, access });
       onCreated(res.token, res.item);
     } catch (err) {
       if (!applyServerErrors(err, setFieldError, ['name', 'days'])) setError(errorMessage(err));
@@ -124,7 +177,7 @@ function NewTokenDialog({ open, onClose, onCreated }: { open: boolean; onClose: 
   });
 
   return (
-    <Dialog open={open} onClose={formState.isSubmitting ? undefined : onClose} maxWidth="xs" fullWidth>
+    <Dialog open={open} onClose={formState.isSubmitting ? undefined : onClose} maxWidth="sm" fullWidth>
       <Box component="form" noValidate onSubmit={submit}>
         <DialogTitle>New personal token</DialogTitle>
         <DialogContent>
@@ -144,6 +197,10 @@ function NewTokenDialog({ open, onClose, onCreated }: { open: boolean; onClose: 
                 </TextField>
               )}
             />
+            <Box>
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>What may it do?</Typography>
+              <AccessPicker value={access} onChange={setAccess} groups={catalog.groups} presets={catalog.presets} />
+            </Box>
           </Stack>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
@@ -167,6 +224,7 @@ export default function AiConnectionsTab() {
   const [newOpen, setNewOpen] = useState(false);
   const [created, setCreated] = useState<{ token: string; item: McpGrant } | null>(null);
   const [toRevoke, setToRevoke] = useState<McpGrant | null>(null);
+  const [toEdit, setToEdit] = useState<McpGrant | null>(null);
   const copy = useCopy();
 
   const load = useCallback(async () => {
@@ -200,6 +258,7 @@ export default function AiConnectionsTab() {
   const apps = data?.items.filter((i) => i.kind === 'oauth') ?? [];
   const tokens = data?.items.filter((i) => i.kind === 'token') ?? [];
   const mcpUrl = data?.mcpUrl ?? '';
+  const catalog: AccessCatalog = { groups: data?.accessGroups ?? [], presets: data?.accessPresets ?? [] };
   const noPerms = data && !data.permissions.some((p) => p === 'blogs' || p === 'pages' || p === 'forms');
 
   return (
@@ -212,7 +271,7 @@ export default function AiConnectionsTab() {
             Connect an AI assistant
           </Typography>
           <Typography color="text.secondary" sx={{ mt: 0.5, mb: 2.5 }}>
-            Let AI apps such as Claude or ChatGPT write posts and pages for you through MCP. They act as you, with your permissions.
+            Let AI apps such as Claude or ChatGPT write posts and pages, and upload images straight from the chat, through MCP. They act as you, with your permissions, and you can limit each app to exact actions.
           </Typography>
           {loading && !data ? <LinearProgress /> : <CopyField label="MCP server URL" value={mcpUrl} monospace />}
           {noPerms && (
@@ -273,10 +332,13 @@ export default function AiConnectionsTab() {
                 <TableBody>
                   {apps.map((g) => (
                     <TableRow key={g.id}>
-                      <TableCell sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{g.name}</TableCell>
+                      <TableCell sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{g.name}<AccessChip grant={g} total={catalog.groups.length} /></TableCell>
                       <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' }, whiteSpace: 'nowrap' }}>{formatDate(g.createdAt)}</TableCell>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{g.lastUsedAt ? timeAgo(g.lastUsedAt) : 'Never'}</TableCell>
                       <TableCell align="right">
+                        <Button size="small" color="inherit" startIcon={<TuneOutlinedIcon />} onClick={() => setToEdit(g)} aria-label={`Change what ${g.name} may do`}>
+                          Access
+                        </Button>
                         <Button size="small" color="inherit" startIcon={<LinkOffOutlinedIcon />} onClick={() => setToRevoke(g)} aria-label={`Disconnect ${g.name}`}>
                           Disconnect
                         </Button>
@@ -326,13 +388,16 @@ export default function AiConnectionsTab() {
                 <TableBody>
                   {tokens.map((g) => (
                     <TableRow key={g.id}>
-                      <TableCell sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{g.name}</TableCell>
+                      <TableCell sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{g.name}<AccessChip grant={g} total={catalog.groups.length} /></TableCell>
                       <TableCell sx={{ display: { xs: 'none', sm: 'table-cell' }, fontFamily: 'ui-monospace, Consolas, monospace' }}>
                         {g.hint ? `…${g.hint}` : '—'}
                       </TableCell>
                       <TableCell sx={{ display: { xs: 'none', md: 'table-cell' }, whiteSpace: 'nowrap' }}>{g.expiresAt ? formatDate(g.expiresAt) : 'Never'}</TableCell>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{g.lastUsedAt ? timeAgo(g.lastUsedAt) : 'Never'}</TableCell>
                       <TableCell align="right">
+                        <Button size="small" color="inherit" startIcon={<TuneOutlinedIcon />} onClick={() => setToEdit(g)} aria-label={`Change what token ${g.name} may do`}>
+                          Access
+                        </Button>
                         <Button size="small" color="inherit" startIcon={<KeyOutlinedIcon />} onClick={() => setToRevoke(g)} aria-label={`Revoke token ${g.name}`}>
                           Revoke
                         </Button>
@@ -346,7 +411,18 @@ export default function AiConnectionsTab() {
         </CardContent>
       </Card>
 
+      <EditAccessDialog
+        grant={toEdit}
+        catalog={catalog}
+        onClose={() => setToEdit(null)}
+        onSaved={() => {
+          setToEdit(null);
+          void load();
+        }}
+      />
+
       <NewTokenDialog
+        catalog={catalog}
         open={newOpen}
         onClose={() => setNewOpen(false)}
         onCreated={(token, item) => {

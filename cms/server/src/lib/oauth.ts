@@ -99,7 +99,7 @@ export const oauthProvider: OAuthServerProvider = {
       clientId: found.clientId || 'personal-token',
       scopes: found.scopes.length ? found.scopes : [MCP_SCOPE],
       expiresAt: found.expiresAt ? Math.floor(found.expiresAt.getTime() / 1000) : undefined,
-      extra: { userId: String(found.user._id) },
+      extra: { userId: String(found.user._id), access: found.access },
     };
   },
 
@@ -110,7 +110,7 @@ export const oauthProvider: OAuthServerProvider = {
 };
 
 /** Access token or personal token -> the admin it acts for (active accounts only). */
-export async function resolveToken(token: string): Promise<{ user: AdminUserDoc; clientId: string; scopes: string[]; expiresAt: Date | null; grantKind: 'oauth' | 'token'; grantName: string } | null> {
+export async function resolveToken(token: string): Promise<{ user: AdminUserDoc; clientId: string; scopes: string[]; expiresAt: Date | null; grantKind: 'oauth' | 'token'; grantName: string; access: string[] | null } | null> {
   if (!/^pf[ap]_[\w-]{20,}$/.test(token)) return null;
   const row = await McpSecret.findOne({ hash: sha256(token), kind: { $in: ['access', 'pat'] } });
   if (!row || (row.expiresAt && row.expiresAt < new Date())) return null;
@@ -129,6 +129,7 @@ export async function resolveToken(token: string): Promise<{ user: AdminUserDoc;
     expiresAt: row.expiresAt ?? null,
     grantKind: grant.kind as 'oauth' | 'token',
     grantName: grant.name || grant.clientId || '',
+    access: grant.access ? [...grant.access] : null,
   };
 }
 
@@ -154,7 +155,7 @@ const withQuery = (uri: string, q: Record<string, string | undefined>) => {
 };
 
 /** Admin clicked Allow: create the grant + a one-time code, return where to send the browser. */
-export async function approveRequest(id: string, user: AdminUserDoc): Promise<string | null> {
+export async function approveRequest(id: string, user: AdminUserDoc, access: string[] | null = null): Promise<string | null> {
   const pending = await pendingRequest(id);
   if (!pending) return null;
   const { req, client, params } = pending;
@@ -164,6 +165,7 @@ export async function approveRequest(id: string, user: AdminUserDoc): Promise<st
     clientId: client.client_id,
     name: (client.client_name || new URL(params.redirectUri).host).slice(0, 120),
     scopes: params.scopes,
+    ...(access ? { access } : {}),
   });
   const code = newSecret('pfc');
   await McpSecret.create({
@@ -190,10 +192,10 @@ export async function denyRequest(id: string): Promise<string | null> {
 }
 
 /** Personal API token (shown once). */
-export async function createPersonalToken(user: AdminUserDoc, name: string, days: number | null) {
+export async function createPersonalToken(user: AdminUserDoc, name: string, days: number | null, access: string[] | null = null) {
   const token = newSecret('pfp');
   const expiresAt = days ? new Date(Date.now() + days * 86400_000) : null;
-  const grant = await McpGrant.create({ kind: 'token', user: user._id, name, scopes: [MCP_SCOPE], expiresAt });
+  const grant = await McpGrant.create({ kind: 'token', user: user._id, name, scopes: [MCP_SCOPE], expiresAt, ...(access ? { access } : {}) });
   await McpSecret.create({ kind: 'pat', hash: sha256(token), grant: grant._id, user: user._id, scopes: [MCP_SCOPE], hint: token.slice(-4), expiresAt });
   return { token, grant };
 }

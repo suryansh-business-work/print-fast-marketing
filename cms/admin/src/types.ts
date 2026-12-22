@@ -77,6 +77,8 @@ export type MediaKind = 'image' | 'audio' | 'video' | 'document';
 
 export interface MediaFile {
   id: string;
+  /** Where the file is kept: this server or ImageKit. */
+  provider?: 'vps' | 'imagekit';
   url: string;
   filename: string;
   originalName: string;
@@ -175,9 +177,9 @@ export interface DashboardInsight {
 export interface DashboardData {
   range: { days: number; from: string; to: string; timeZone: string };
   blogEnabled: boolean;
-  posts: { published: number; draft: number; scheduled: number; total: number };
+  posts: { published: number; draft: number; scheduled: number; total: number; publishedInRange: number };
   submissions: { total: number; unread: number; last7Days: number; inRange: number; previous: number };
-  pages: { published: number; draft: number; bySite: Record<'main' | 'shop', { published: number; draft: number }> } | null;
+  pages: { published: number; draft: number; publishedInRange: number; bySite: Record<'main' | 'shop', { published: number; draft: number }> } | null;
   charts: {
     submissionsByDay: Array<{ date: string; count: number }> | null;
     submissionsByForm: Array<{ form: string; count: number }> | null;
@@ -293,11 +295,31 @@ export interface McpGrant {
   createdAt: string;
   lastUsedAt: string | null;
   expiresAt: string | null;
+  /** null = full access; otherwise the access groups it is limited to. */
+  access: string[] | null;
+}
+
+export interface AccessGroup {
+  key: string;
+  area: string;
+  label: string;
+  description: string;
+  risky: boolean;
+  tools?: string[];
+}
+
+export interface AccessPreset {
+  key: string;
+  label: string;
+  description: string;
+  groups: string[] | null;
 }
 
 export interface ConnectionsData {
   mcpUrl: string;
   permissions: Permission[];
+  accessGroups: AccessGroup[];
+  accessPresets: AccessPreset[];
   items: McpGrant[];
 }
 
@@ -310,6 +332,8 @@ export interface ConnectRequest {
   scopes: string[];
   permissions: Permission[];
   canApprove: boolean;
+  accessGroups: AccessGroup[];
+  accessPresets: AccessPreset[];
 }
 
 // ---------------------------------------------------------------------------

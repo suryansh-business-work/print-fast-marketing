@@ -9,6 +9,7 @@ import { Page } from '../models/Page.js';
 import { ah, escapeRegex, HttpError, pageParams, str, validate } from '../lib/http.js';
 import { diskStats, mediaFilename, mediaUpload, storeUpload } from '../lib/uploads.js';
 import { config } from '../config.js';
+import { imagekitDelete, imagekitFetch, imagekitUpload, pickProvider } from '../lib/storage.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 
 // Media library as a file manager. Folders are virtual (MediaFolder); the files
@@ -155,14 +156,29 @@ mediaRouter.post('/', mediaUpload.any(), ah(async (req, res) => {
     if (!uploads.length) throw new HttpError(400, 'Choose a file to upload', { file: 'Choose a file' });
     const folder = await folderOrRoot(str(req.query.folder) || str((req.body as Record<string, unknown>)?.folder) || null);
     const imageOnly = req.query.accept === 'image';
+    const provider = await pickProvider(req.query.storage ?? (req.body as Record<string, unknown>)?.storage, req.via);
     const created: MediaDoc[] = [];
     const failed: Array<{ name: string; error: string }> = [];
     for (const up of uploads) {
       try {
         const stored = storeUpload(up.path, up.originalname, { imageOnly });
+        let remote: { provider: 'imagekit'; remoteId: string; remoteUrl: string } | null = null;
+        if (provider === 'imagekit') {
+          const local = path.join(config.uploadsDir, stored.filename);
+          try {
+            const r = await imagekitUpload(local, stored.filename, stored.mime);
+            remote = { provider: 'imagekit', remoteId: r.fileId, remoteUrl: r.url };
+          } catch (err) {
+            fs.rmSync(local, { force: true });
+            throw err;
+          }
+          // The CDN has it; the server copy is no longer needed.
+          fs.rmSync(local, { force: true });
+        }
         created.push(
           await Media.create({
             ...stored,
+            ...(remote ?? {}),
             originalName: up.originalname.slice(0, 200),
             folder: folder?._id ?? null,
             uploadedBy: req.admin!._id,
@@ -245,10 +261,33 @@ async function usage(files: Array<Pick<MediaDoc, 'filename'>>) {
   return [...posts.map((p) => ({ type: 'post' as const, id: String(p._id), title: p.title })), ...pages.map((p) => ({ type: 'page' as const, id: String(p._id), title: p.title }))];
 }
 
+/** Remove a file's bytes from wherever they live. */
+async function removeBytes(m: MediaDoc) {
+  if (m.provider === 'imagekit') {
+    if (m.remoteId) await imagekitDelete(m.remoteId);
+    return;
+  }
+  fs.rmSync(filePath(m), { force: true });
+}
+
 async function copyFile(src: MediaDoc, folder: mongoose.Types.ObjectId | null, adminId: unknown) {
   const filename = mediaFilename(src.originalName || src.filename, src.mime);
-  fs.copyFileSync(filePath(src), path.join(config.uploadsDir, filename));
+  const local = path.join(config.uploadsDir, filename);
+  let remote: { provider: 'imagekit'; remoteId: string; remoteUrl: string } | null = null;
+  if (src.provider === 'imagekit') {
+    // Copy of a CDN file = download it and upload it again under the new name.
+    fs.writeFileSync(local, await imagekitFetch(src.remoteUrl));
+    try {
+      const r = await imagekitUpload(local, filename, src.mime);
+      remote = { provider: 'imagekit', remoteId: r.fileId, remoteUrl: r.url };
+    } finally {
+      fs.rmSync(local, { force: true });
+    }
+  } else {
+    fs.copyFileSync(filePath(src), local);
+  }
   return Media.create({
+    ...(remote ?? {}),
     filename,
     originalName: src.originalName,
     mime: src.mime,
@@ -293,7 +332,7 @@ mediaRouter.post('/bulk', ah(async (req, res) => {
     if (usedBy.length && !input.force) {
       return res.status(409).json({ error: 'Some files are still used on the website', usedBy, fileCount: all.length });
     }
-    for (const m of all) fs.rmSync(filePath(m), { force: true });
+    for (const m of all) await removeBytes(m);
     await Media.deleteMany({ _id: { $in: all.map((m) => m._id) } });
     await MediaFolder.deleteMany({ _id: { $in: treeIds } });
     return res.json({ ok: true, deletedFiles: all.length, deletedFolders: treeIds.length });
@@ -340,7 +379,7 @@ mediaRouter.delete('/:id', ah(async (req, res) => {
   if (usedBy.length && req.query.force !== '1') {
     return res.status(409).json({ error: 'This file is still used on the website', usedBy });
   }
-  fs.rmSync(filePath(media), { force: true });
+  await removeBytes(media);
   await media.deleteOne();
   res.status(204).end();
 }));

@@ -1,9 +1,15 @@
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Box, Card, Tab, Tabs } from '@mui/material';
+import { useEffect, useMemo, useState } from 'react';
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Autocomplete, Box, Card, InputAdornment, Tab, Tabs, TextField, Typography } from '@mui/material';
+import SearchIcon from '@mui/icons-material/Search';
+import Highlight from '../../components/Highlight';
+import { searchSettings, settingsPath, type SettingsHit } from '../../utils/settingsSearch';
 import PageHeader from '../../components/PageHeader';
 import { useAuth } from '../../auth/AuthContext';
 import { useFeatures } from '../../features/FeaturesContext';
-import type { Permission } from '../../types';
+import { TAB_META, type TabMeta } from './settingsMeta';
+import ReportsTab from './ReportsTab';
+import MediaStorageTab from './MediaStorageTab';
 import GeneralTab from './GeneralTab';
 import PreferencesTab from './PreferencesTab';
 import SmtpTab from './SmtpTab';
@@ -22,85 +28,33 @@ import DomainsTab from './DomainsTab';
 import RedirectsTab from './RedirectsTab';
 import AdvancedTab from './AdvancedTab';
 
-interface TabDef {
-  key: string;
-  label: string;
-  title?: string;
-  subtitle?: string;
-  perm?: Permission;
-  /** Hidden when this feature switch (Settings → Advanced) is off. */
-  feature?: string;
-  /** Only listed when the URL carries ?af=1. */
-  hidden?: boolean;
+interface TabDef extends TabMeta {
   element: React.ReactNode;
 }
 
-const TABS: TabDef[] = [
-  { key: 'general', label: 'General', perm: 'settings', element: <GeneralTab /> },
-  {
-    key: 'preferences',
-    label: 'Site preferences',
-    title: 'Site preferences',
-    subtitle: 'Language, time zone, blog reading options, media uploads, maintenance mode and security.',
-    perm: 'settings',
-    element: <PreferencesTab />,
-  },
-  {
-    key: 'blog',
-    label: 'Blog',
-    title: 'Blog',
-    subtitle: 'Switch the blog on or off for visitors, and set how it lists posts and its RSS feed.',
-    perm: 'settings',
-    feature: 'blog.settings',
-    element: <BlogTab />,
-  },
-  { key: 'smtp', label: 'Email (SMTP)', perm: 'settings', element: <SmtpTab /> },
-  {
-    key: 'forms',
-    label: 'Form submissions',
-    title: 'Form submissions',
-    subtitle: 'Who is emailed when someone fills in a form on the website, and whether the visitor gets a confirmation.',
-    perm: 'settings',
-    feature: 'forms.notifications',
-    element: <FormsTab />,
-  },
-  { key: 'seo', label: 'SEO & GEO', title: 'SEO & GEO', subtitle: 'How print-fast.com, the shop and the blog appear in Google, social shares and AI search.', perm: 'settings', feature: 'seo', element: <SeoTab /> },
-  {
-    key: 'files',
-    label: 'robots.txt & sitemap',
-    title: 'robots.txt & sitemap',
-    subtitle: 'What search engines may crawl, and where your sitemap lives.',
-    perm: 'settings',
-    feature: 'seo',
-    element: <SiteFilesTab />,
-  },
-  { key: 'redirects', label: 'Redirects', title: 'Redirects', subtitle: 'Send old or short addresses to the right page (301 / 302).', perm: 'settings', feature: 'redirects', element: <RedirectsTab /> },
-  { key: 'tracking', label: 'Tracking & pixels', title: 'Tracking & pixels', subtitle: "Analytics, ad pixels and other tags, loaded only with the visitor's cookie consent.", perm: 'settings', feature: 'tracking', element: <TrackingTab /> },
-  {
-    key: 'ssl',
-    label: 'SSL certificates',
-    title: 'SSL certificates',
-    subtitle: 'When each HTTPS certificate expires, renew one now, and the schedule that renews them automatically.',
-    perm: 'settings',
-    feature: 'domains.ssl',
-    element: <SslTab />,
-  },
-  { key: 'domains', label: 'Domains & DNS', title: 'Domains & DNS', subtitle: 'The domains the websites answer on, their A records and DNS checks.', perm: 'settings', feature: 'domains', element: <DomainsTab /> },
-  { key: 'openai', label: 'OpenAI', title: 'OpenAI', subtitle: 'Your OpenAI key, for writing blog posts and editing pages from a prompt.', perm: 'settings', feature: 'openai', element: <OpenAiTab /> },
-  { key: 'admins', label: 'Admins', perm: 'admins', element: <AdminsTab /> },
-  { key: 'server', label: 'Server', perm: 'settings', feature: 'server', element: <ServerTab /> },
-  { key: 'ai', label: 'AI connections', title: 'AI connections', subtitle: 'Connect AI assistants such as Claude or ChatGPT to the CMS, and manage what is connected.', feature: 'mcp', element: <AiConnectionsTab /> },
-  { key: 'profile', label: 'Profile', title: 'Your profile', element: <ProfileTab /> },
-  {
-    key: 'advanced',
-    label: 'Advanced',
-    title: 'Advanced features',
-    subtitle: 'Switch whole features of the CMS on or off. Protected by the advanced password.',
-    perm: 'settings',
-    hidden: true,
-    element: <AdvancedTab />,
-  },
-];
+// Labels, permissions and feature switches live in settingsMeta.ts (shared with the search boxes).
+const ELEMENTS: Record<string, React.ReactNode> = {
+  general: <GeneralTab />,
+  preferences: <PreferencesTab />,
+  blog: <BlogTab />,
+  smtp: <SmtpTab />,
+  forms: <FormsTab />,
+  reports: <ReportsTab />,
+  seo: <SeoTab />,
+  files: <SiteFilesTab />,
+  redirects: <RedirectsTab />,
+  tracking: <TrackingTab />,
+  storage: <MediaStorageTab />,
+  ssl: <SslTab />,
+  domains: <DomainsTab />,
+  openai: <OpenAiTab />,
+  admins: <AdminsTab />,
+  server: <ServerTab />,
+  ai: <AiConnectionsTab />,
+  profile: <ProfileTab />,
+  advanced: <AdvancedTab />,
+};
+const TABS: TabDef[] = TAB_META.map((m) => ({ ...m, element: ELEMENTS[m.key] }));
 
 /** ?af=1 reveals the Advanced tab; links between tabs keep it. */
 const useAf = () => {
@@ -126,11 +80,102 @@ export function SettingsIndex() {
   return <Navigate to={`/settings/${tab.key}${af ? '?af=1' : ''}`} replace />;
 }
 
+/** Search box above the tabs: jumps to a tab, or to one section inside it. */
+function SettingsSearch({ af }: { af: boolean }) {
+  const navigate = useNavigate();
+  const { can } = useAuth();
+  const { on } = useFeatures();
+  const [input, setInput] = useState('');
+  const [debounced, setDebounced] = useState('');
+  useEffect(() => {
+    const id = window.setTimeout(() => setDebounced(input), 150);
+    return () => window.clearTimeout(id);
+  }, [input]);
+  const options = useMemo(() => searchSettings(debounced, { can, on, advanced: af }, 10), [debounced, can, on, af]);
+  if (!on('search.settings')) return null;
+  return (
+    <Autocomplete<SettingsHit, false, true, false>
+      options={options}
+      value={null as unknown as SettingsHit}
+      inputValue={input}
+      onInputChange={(_, v, reason) => reason !== 'reset' && setInput(v)}
+      filterOptions={(o) => o}
+      getOptionLabel={(o) => o.title}
+      isOptionEqualToValue={(a, b) => a.key === b.key}
+      noOptionsText={debounced.trim() ? 'No setting matches that' : 'Type to search settings'}
+      onChange={(_, hit) => {
+        if (!hit) return;
+        setInput('');
+        navigate(settingsPath(hit, af));
+      }}
+      blurOnSelect
+      clearOnBlur
+      sx={{ width: { xs: '100%', sm: 340 } }}
+      renderOption={(props, o) => {
+        const { key, ...rest } = props as React.HTMLAttributes<HTMLLIElement> & { key: string };
+        return (
+          <li key={key} {...rest}>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography noWrap><Highlight text={o.title} query={debounced} /></Typography>
+              <Typography variant="caption" color="text.secondary" noWrap>{o.trail}</Typography>
+            </Box>
+          </li>
+        );
+      }}
+      renderInput={(params) => (
+        <TextField
+          {...params}
+          size="small"
+          placeholder="Search settings…"
+          slotProps={{
+            ...params.slotProps,
+            htmlInput: { ...(params.slotProps?.htmlInput as object), 'aria-label': 'Search settings' },
+            input: {
+              ...(params.slotProps?.input as object),
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" />
+                </InputAdornment>
+              ),
+            },
+          }}
+        />
+      )}
+    />
+  );
+}
+
+/** /settings/ssl#certificates: scroll to the section once its tab has rendered. */
+function useScrollToHash(tabKey: string | undefined) {
+  const { hash } = useLocation();
+  useEffect(() => {
+    const id = decodeURIComponent(hash.replace(/^#/, ''));
+    if (!id) return;
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      const el = document.getElementById(id);
+      if (el) {
+        const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        el.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
+        // A visible cue of where you landed; with reduced motion it stays still, and focus moves there for screen readers.
+        if (calm) el.style.outline = '3px solid #8a1a21';
+        else el.animate([{ boxShadow: '0 0 0 3px rgba(232,36,47,.45)' }, { boxShadow: '0 0 0 0 rgba(232,36,47,0)' }], { duration: 1600 });
+        if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+        el.focus({ preventScroll: true });
+        if (calm) window.setTimeout(() => (el.style.outline = ''), 2500);
+        window.clearInterval(timer);
+      } else if (++tries > 20) window.clearInterval(timer);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [hash, tabKey]);
+}
+
 export default function SettingsPage() {
   const { tab } = useParams();
   const navigate = useNavigate();
   const af = useAf();
   const tabs = useTabs();
+  useScrollToHash(tab);
   const current = tabs.find((t) => t.key === tab);
   const suffix = af ? '?af=1' : '';
 
@@ -138,7 +183,7 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeader title={current.title ?? 'Settings'} subtitle={current.subtitle ?? 'Site configuration, email delivery, admin users and server health.'} />
+      <PageHeader title={current.title ?? 'Settings'} subtitle={current.subtitle ?? 'Site configuration, email delivery, admin users and server health.'} actions={<SettingsSearch af={af} />} />
       <Card sx={{ mb: 3 }}>
         <Tabs value={current.key} onChange={(_, v) => navigate(`/settings/${v}${suffix}`)} variant="scrollable" scrollButtons="auto" aria-label="Settings sections" sx={{ px: 1 }}>
           {tabs.map((t) => (

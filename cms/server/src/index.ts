@@ -51,6 +51,10 @@ import { refreshHostMap, siteForHostname } from './lib/domains.js';
 import { siteFilesRouter } from './routes/siteFiles.js';
 import { redirectsRouter } from './routes/redirects.js';
 import { preferencesRouter } from './routes/preferences.js';
+import { searchRouter } from './routes/search.js';
+import { storageRouter } from './routes/storage.js';
+import { digestRouter } from './routes/digest.js';
+import { startDigestScheduler } from './lib/digest.js';
 import { applyNavigation, navigationActive, onNavigationChange, startNavigation } from './lib/navigation.js';
 import { redirectMiddleware, startRedirects } from './lib/redirects.js';
 import { loadSiteFiles, siteFilesMiddleware } from './lib/siteFiles.js';
@@ -100,13 +104,15 @@ const mcpAuth = requireBearerAuth({
   requiredScopes: [MCP_SCOPE],
   resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(new URL(mcpUrl())),
 });
-app.post(MCP_PATH, express.json({ limit: '4mb' }), mcpAuth, ah(async (req, res) => {
+// 16 MB: upload_media sends a file as base64 text.
+app.post(MCP_PATH, mcpAuth, express.json({ limit: '16mb' }), ah(async (req, res) => {
   res.set('Cache-Control', 'no-store');
   if (!featureOn('mcp')) {
     return res.status(403).json({ jsonrpc: '2.0', error: { code: -32000, message: 'AI connections (MCP) are switched off in the CMS settings.' }, id: null });
   }
   // Stateless: a fresh server + transport per request, acting with the caller's token.
-  const server = buildMcpServer(req.auth!.token);
+  const access = (req.auth!.extra?.access as string[] | null | undefined) ?? null;
+  const server = buildMcpServer(req.auth!.token, access);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on('close', () => {
     void transport.close();
@@ -145,6 +151,8 @@ api.use('/media', requireFeature('media'), mediaRouter);
 api.use('/submissions', requireFeature('forms'), submissionsRouter);
 api.use('/forms', formsRouter);
 api.use('/settings/terminal', terminalRouter);
+api.use('/settings/storage', storageRouter);
+api.use('/settings/digest', digestRouter);
 api.use('/settings', settingsRouter);
 api.use('/dashboard', dashboardRouter);
 api.use('/public', publicRouter);
@@ -159,6 +167,7 @@ api.use('/domains', requireFeature('domains'), domainsRouter);
 api.use('/site-files', requireFeature('seo'), siteFilesRouter);
 api.use('/redirects', requireFeature('redirects'), redirectsRouter);
 api.use('/preferences', preferencesRouter);
+api.use('/search', searchRouter);
 api.use(notFoundApi);
 api.use(errorHandler);
 
@@ -368,6 +377,7 @@ async function main() {
   startNavigation();
   onNavigationChange(clearRendered);
   startRedirects();
+  startDigestScheduler();
   await loadSiteFiles().catch((err) => console.warn('[cms] site files load failed:', err?.message ?? err));
   await refreshHostMap().catch((err) => console.warn('[cms] domain map load failed:', err?.message ?? err));
   await loadPreferences().catch((err) => console.warn('[cms] preferences load failed:', err?.message ?? err));

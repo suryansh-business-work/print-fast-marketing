@@ -48,6 +48,10 @@ const schema = new Schema(
     redirects: { type: Schema.Types.Mixed, default: null },
     /** Site-wide CMS preferences: locale, blog, maintenance, security (lib/preferences.ts). */
     preferences: { type: Schema.Types.Mixed, default: null },
+    /** Where uploaded media is kept: VPS or ImageKit (lib/storage.ts). The ImageKit key is encrypted. */
+    storage: { type: Schema.Types.Mixed, default: null },
+    /** Dashboard report by email and Slack (lib/digest.ts). Tokens are encrypted. */
+    digest: { type: Schema.Types.Mixed, default: null },
   },
   { timestamps: true },
 );

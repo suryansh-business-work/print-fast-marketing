@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link as RouterLink } from 'react-router-dom';
+import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Avatar,
@@ -10,6 +10,7 @@ import {
   CardHeader,
   Divider,
   Grid,
+  LinearProgress,
   List,
   ListItemButton,
   ListItemText,
@@ -176,12 +177,18 @@ function Legend({ items }: { items: Array<{ name: string; color: string }> }) {
 export default function DashboardPage() {
   const { user, can } = useAuth();
   const { on } = useFeatures();
-  const [days, setDays] = useState<number>(30);
+  // The range lives in the address (?days=7), so a refresh or a shared link keeps it.
+  const [params, setParams] = useSearchParams();
+  const asked = Number(params.get('days'));
+  const days: number = (RANGES as readonly number[]).includes(asked) ? asked : 30;
+  const setDays = (d: number) => setParams(d === 30 ? {} : { days: String(d) }, { replace: true });
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
     api
       .get<DashboardData>(`/dashboard?days=${days}`)
       .then((d) => {
@@ -190,7 +197,8 @@ export default function DashboardPage() {
           setError(null);
         }
       })
-      .catch((err) => !cancelled && setError(errorMessage(err)));
+      .catch((err) => !cancelled && setError(errorMessage(err)))
+      .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
     };
@@ -245,7 +253,9 @@ export default function DashboardPage() {
       {error && <Alert severity="error" sx={{ mb: 3 }}>{error}</Alert>}
       {!data && !error && <LoadingScreen />}
       {data && F && c && (
-        <>
+        <Box aria-busy={loading} sx={{ position: 'relative' }}>
+          {loading && <LinearProgress sx={{ position: 'absolute', top: -8, left: 0, right: 0, borderRadius: 1 }} aria-label="Updating the dashboard" />}
+          <Box sx={{ opacity: loading ? 0.55 : 1, transition: 'opacity 150ms', pointerEvents: loading ? 'none' : undefined }}>
           {data.blogEnabled === false && can('blogs') && (
             <Alert severity="warning" sx={{ mb: 3 }} action={<Button component={RouterLink} to="/settings/blog" color="inherit" size="small">Blog settings</Button>}>
               The blog is switched off, so visitors can’t see it. Posts you write are saved but stay hidden.
@@ -281,9 +291,17 @@ export default function DashboardPage() {
                     <StatCard label="Draft posts" value={data.posts.draft} icon={<EditNoteOutlinedIcon />} color={brand.ink500} />
                   </Grid>
                   <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+                    <StatCard label={`Posts published, last ${data.range.days} days`} value={data.posts.publishedInRange} icon={<ArticleOutlinedIcon />} color="#1f9d55" />
+                  </Grid>
+                  <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
                     <StatCard label="Scheduled posts" value={data.posts.scheduled} icon={<EventAvailableOutlinedIcon />} color="#1565c0" note={data.posts.scheduled ? 'Go live on their publish date' : undefined} />
                   </Grid>
                 </>
+              )}
+              {can('pages') && data.pages && (
+                <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
+                  <StatCard label={`Pages published, last ${data.range.days} days`} value={data.pages.publishedInRange} icon={<DescriptionOutlinedIcon />} color="#0f766e" />
+                </Grid>
               )}
               {can('pages') && data.pages && (
                 <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
@@ -297,9 +315,6 @@ export default function DashboardPage() {
                   </Grid>
                   <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
                     <StatCard label="Unread submissions" value={data.submissions.unread} icon={<MarkEmailUnreadOutlinedIcon />} color={brand.red} />
-                  </Grid>
-                  <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
-                    <StatCard label="Last 7 days" value={data.submissions.last7Days} icon={<TodayOutlinedIcon />} color="#1e88e5" />
                   </Grid>
                   <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
                     <StatCard
@@ -524,7 +539,8 @@ export default function DashboardPage() {
           {!can('blogs') && !can('pages') && !can('forms') && (
             <Alert severity="info">Your account has no content permissions yet. Ask the owner to grant access.</Alert>
           )}
-        </>
+          </Box>
+        </Box>
       )}
     </>
   );

@@ -184,7 +184,7 @@ Images in the zip are restored into `/media` and every URL in the posts is rewri
 | GET | `/` | `?folder&search&kind&sort&page&limit` (`search` looks in every folder) | `{ folder, breadcrumbs, folders, items, total, page, limit }` |
 | GET | `/folders` | — | every folder (for move/copy pickers) |
 | GET | `/storage` | — | `{ disk, library, byKind, folders }` |
-| POST | `/` | multipart files (≤ 20), `?folder`, `?accept=image` | `{ file, files, failed }` (`201`) |
+| POST | `/` | multipart files (≤ 20), `?folder`, `?accept=image`, `?storage=vps\|imagekit` (default: Settings → Media storage; AI apps may have their own default) | `{ file, files, failed }` (`201`). `file.provider` is `vps` or `imagekit`; for ImageKit `file.url` is the CDN link |
 | POST | `/folders` | `{ name, parentId }` | folder (`201`) |
 | PATCH | `/folders/:id` | `{ name?, parentId? }` | folder (no moving into itself) |
 | PATCH | `/:id` | `{ name?, folderId? }` | rename / move a file |
@@ -192,6 +192,16 @@ Images in the zip are restored into `/media` and every URL in the posts is rewri
 | DELETE | `/:id` | `?force=1` | `204`, or `409 { usedBy }` |
 
 Kinds and limits: images (jpg, png, webp, gif, avif) 10 MB, audio 100 MB, video 500 MB, PDF 50 MB. Types are sniffed from the bytes.
+
+### Media storage — `/api/cms/settings/storage` (permission `settings`, switch `media.storage`)
+
+Where uploads are kept: this server (VPS, `/media/<file>`) or ImageKit (CDN). Files already uploaded stay where they are; deleting an ImageKit file also deletes it there unless `deleteRemote` is false; copying one downloads and re-uploads it.
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| GET | `/` | — | `{ storage: { provider, mcpProvider: 'same'\|'vps'\|'imagekit', imagekit: { hasKey, urlEndpoint, folder, deleteRemote } }, counts: { vps, imagekit } }` (the key is never returned) |
+| PUT | `/` | `{ provider, mcpProvider, imagekit: { privateKey?, urlEndpoint, folder, deleteRemote } }` (blank `privateKey` keeps the saved one; stored AES-256-GCM encrypted) | same as GET's `storage` |
+| POST | `/imagekit/test` | `{ privateKey? }` (blank = saved key) | `{ ok: true }` or `400` when ImageKit rejects the key |
 
 ## Website pages — `/api/cms/pages` (permission `pages`)
 
@@ -246,11 +256,12 @@ How it's applied (`server/src/lib/seo.ts`). Every HTML page is processed on the 
 
 | Method | Path | Body | Returns |
 | --- | --- | --- | --- |
-| GET | `/` | — | `{ mcpUrl, permissions, items: Grant[] }` (your connected apps and tokens) |
+| GET | `/` | — | `{ mcpUrl, permissions, accessGroups[], accessPresets[], items: Grant[] }` (your connected apps and tokens; `Grant.access` is `null` for full access, else the access groups it is limited to) |
 | GET | `/requests/:id` | — | consent-screen details of a pending OAuth request |
-| POST | `/requests/:id/approve` | — | `{ redirect }` (send the browser there) |
+| POST | `/requests/:id/approve` | `{ access?: string[] \| null }` (null / omitted = full access) | `{ redirect }` (send the browser there) |
 | POST | `/requests/:id/deny` | — | `{ redirect }` |
-| POST | `/tokens` | `{ name, days: 7 \| 30 \| 90 \| 365 \| null }` | `{ token, item }`; the token is shown once |
+| POST | `/tokens` | `{ name, days: 7 \| 30 \| 90 \| 365 \| null, access?: string[] \| null }` | `{ token, item }`; the token is shown once |
+| PATCH | `/:id` | `{ access: string[] \| null }` | `{ item }`; takes effect on the next request |
 | DELETE | `/:id` | — | revoke an app or token |
 
 Requests carrying a bearer token get `403`, so a token can't approve apps or mint more tokens.
@@ -265,6 +276,10 @@ OAuth 2.1 + PKCE with dynamic client registration, served at the site root:
 Tools act as the approving admin with exactly their permissions; each one calls this REST API over loopback:
 pages (list, list/import website pages, get, create, update, add/update/hide/move/remove section, publish, duplicate, delete), posts (list, get, meta, create, update, publish, delete), categories/tags, authors, media (list, upload from URL, storage), form submissions (read), `whoami`, `section_reference`.
 Revoking the connection in Settings → AI connections stops it at once.
+
+**Micro-level access.** A connection (app or token) is full access, or limited to *access groups* (`GET /connections` → `accessGroups`): e.g. `pages.read`, `pages.write`, `pages.publish`, `pages.delete`, `posts.write`, `taxonomy.write`, `authors.write`, `media.upload`, `seo.write`, `domains.write`. Presets: full, content editor (drafts, no publish/delete), editor + publish, read only. A tool outside the groups is not offered to the app at all (`my_access` lists what is allowed), and a limited connection is refused by the REST API when used directly (`403`), so it can only work through MCP. The admin's own permissions still apply on top.
+
+**Uploading from a chat.** `upload_media` takes `{ filename, data (base64 or a data: URL, ≤ ~10 MB) | file: { download_url }, folder?, storage?: 'default'\|'vps'\|'imagekit' }` and returns the file with its `url`, so an attached image can go straight into a post cover, page section or SEO image. For larger files or public links use `upload_media_from_url` (also takes `storage`). Apps that pass chat attachments as `{ download_url }` (ChatGPT, via `openai/fileParams`) need no base64. The request body limit on the MCP endpoint is 16 MB.
 
 ## Form submissions — `/api/cms/submissions` (permission `forms`)
 
@@ -316,6 +331,23 @@ A shell command inside the CMS container. Needs ALL of: the `server.terminal` sw
 | --- | --- | --- | --- |
 | GET / PUT | `/api/cms/preferences/blog` | `{ blog: { enabled, postsPerPage, relatedPosts, showReadingTime }, feed: { enabled, items } }` | same shape. `blog.enabled: false` makes `/blog`, the RSS feed and blog sitemaps answer 404 and removes Blog links from the website menus |
 | GET | `/api/cms/navigation`, `/api/cms/navigation/:site` | — | responses now include `blogEnabled` (the Navigation editor shows blog links in red when false) |
+
+### Search — `GET /api/cms/search?q=&limit=` (any signed-in admin, switch `search`)
+
+Header search (Ctrl+K). `q` needs 2+ characters; returns `{ q, posts, pages, submissions, media }` (≤ `limit` each, default 6, max 12), each group only if the admin holds the permission and the switch (`search.posts`, `search.pages`, `search.submissions`, `search.media`) is on. Menu items and Settings sections are matched in the browser.
+
+### Reports (dashboard by email and Slack) — `/api/cms/settings/digest` (permission `settings`, switch `digest`)
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| GET | `/` | — | `{ digest, smtpReady, timeZone, nextRun }`; Slack token / webhook are never returned (`hasBotToken`, `hasWebhook`) |
+| PUT | `/` | `{ enabled, frequency: 'daily'\|'weekly', time: 'HH:mm', weekday: 0-6, days: 7\|30\|90, sections: { stats, insights, trend, forms, pages, recent }, email: { enabled, recipients[≤20], subjectPrefix }, slack: { enabled, mode: 'bot'\|'webhook', botToken?, webhookUrl?, channels: [{ id, name }] } }` | same as GET |
+| POST | `/preview` | the PUT body | `{ subject, html, text }` (nothing saved or sent) |
+| POST | `/send` | `{ target: 'all'\|'me' }` (`me` = email only to the signed-in admin) | `{ run, ...GET }` |
+| POST | `/slack/channels` | `{ botToken? }` (blank = saved) | `{ team, bot, channels: [{ id, name, private, member }] }` |
+| POST | `/slack/webhook-test` | `{ webhookUrl? }` | `{ ok: true }` (posts a hello message) |
+
+The schedule runs on the site time zone (Settings → Site preferences). Each scheduled moment is claimed once (atomic), so restarts never send twice; a run missed by more than 6 hours is skipped. Slack hosts are fixed (`slack.com` API, `hooks.slack.com` webhooks).
 
 ## Dashboard — `/api/cms/dashboard` (any signed-in admin)
 

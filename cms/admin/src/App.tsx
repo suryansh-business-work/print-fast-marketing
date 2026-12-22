@@ -21,6 +21,7 @@ import AuthorsPage from './pages/authors/AuthorsPage';
 import ConnectPage from './pages/connect/ConnectPage';
 import NotFoundPage from './pages/NotFoundPage';
 import SocialPage from './pages/social/SocialPage';
+import ActivityCalendarPage from './pages/calendar/ActivityCalendarPage';
 import LoadingScreen from './components/LoadingScreen';
 import { FeaturesProvider, RequireFeature } from './features/FeaturesContext';
 import { SiteProvider } from './features/SiteContext';
@@ -133,6 +134,7 @@ const router = createBrowserRouter(
               element: <RequirePermission any={['blogs', 'pages', 'settings']} />,
               children: [{ element: <RequireFeature feature="media" name="Media library" />, children: [{ path: 'media', element: <MediaPage /> }] }],
             },
+            { element: <RequireFeature feature="dashboard.calendar" name="Activity calendar" />, children: [{ path: 'calendar', element: <ActivityCalendarPage /> }] },
             { element: <RequireFeature feature="social" name="Social" />, children: [{ path: 'social', element: <SocialPage /> }] },
             { path: 'settings', element: <SettingsIndex /> },
             { path: 'settings/:tab', element: <SettingsPage /> },
