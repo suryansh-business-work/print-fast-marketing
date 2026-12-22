@@ -3,6 +3,7 @@ import { Chip, type ChipProps } from '@mui/material';
 const MAP: Record<string, { label: string; color: ChipProps['color'] }> = {
   published: { label: 'Published', color: 'success' },
   draft: { label: 'Draft', color: 'default' },
+  scheduled: { label: 'Scheduled', color: 'info' },
   new: { label: 'New', color: 'primary' },
   read: { label: 'Read', color: 'default' },
   archived: { label: 'Archived', color: 'secondary' },

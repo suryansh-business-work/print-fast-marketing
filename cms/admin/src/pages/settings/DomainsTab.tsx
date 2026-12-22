@@ -53,6 +53,7 @@ import PasswordField from '../../components/PasswordField';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import LoadingScreen from '../../components/LoadingScreen';
 import { useNotify } from '../../components/Notify';
+import { useFeatures } from '../../features/FeaturesContext';
 import { api, errorMessage } from '../../api/client';
 import { applyServerErrors, FORM_MODES } from '../../utils/forms';
 import { formatDate, formatDateTime, timeAgo } from '../../utils/format';
@@ -110,7 +111,7 @@ interface Cert {
   daysLeft: number | null;
   valid: boolean;
 }
-interface SyncStatus {
+export interface SyncStatus {
   agent: { configured: boolean; lastReportAt: string | null; stale: boolean; message: string; version: string; appliedGeneration: number | null; nginxOk: boolean | null; error: string | null };
   results: HostResult[];
   certificates: Cert[];
@@ -859,8 +860,14 @@ const sslSchema = yup.object({
 });
 type SslValues = yup.InferType<typeof sslSchema>;
 
-function CertificatesCard({ sync, onChange }: { sync: SyncStatus; onChange: (s: SyncStatus) => void }) {
+// eslint-disable-next-line react-refresh/only-export-components
+export function CertificatesCard({ sync, onChange }: { sync: SyncStatus; onChange: (s: SyncStatus) => void }) {
   const notify = useNotify();
+  const { on } = useFeatures();
+  // Settings → Advanced → Domains → SSL: expiry columns, the Renew button and the scheduler are separate switches.
+  const showExpiry = on('domains.ssl.expiry');
+  const canRenew = on('domains.ssl.renew');
+  const canSchedule = on('domains.ssl.schedule');
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const form = useForm<SslValues>({
@@ -906,6 +913,7 @@ function CertificatesCard({ sync, onChange }: { sync: SyncStatus; onChange: (s: 
       }
     >
       <Stack spacing={2.5}>
+        {canSchedule && (
         <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ alignItems: { md: 'center' }, justifyContent: 'space-between' }}>
           <Typography variant="body2">
             <strong>Last SSL check:</strong> {sync.ssl.lastFullCheckAt ? formatDateTime(sync.ssl.lastFullCheckAt) : 'not yet'} · <strong>next:</strong> {next}
@@ -921,6 +929,7 @@ function CertificatesCard({ sync, onChange }: { sync: SyncStatus; onChange: (s: 
             {sync.ssl.checkRequestedAt ? 'Check requested' : 'Check now'}
           </Button>
         </Stack>
+        )}
 
         <TableContainer sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5 }}>
           <Table size="small" aria-label="SSL certificates">
@@ -928,9 +937,9 @@ function CertificatesCard({ sync, onChange }: { sync: SyncStatus; onChange: (s: 
               <TableRow>
                 <TableCell>Certificate</TableCell>
                 <TableCell>Domains</TableCell>
-                <TableCell>Expires</TableCell>
-                <TableCell>Days left</TableCell>
-                <TableCell align="right" />
+                {showExpiry && <TableCell>Expires</TableCell>}
+                {showExpiry && <TableCell>Days left</TableCell>}
+                {canRenew && <TableCell align="right" />}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -938,15 +947,19 @@ function CertificatesCard({ sync, onChange }: { sync: SyncStatus; onChange: (s: 
                 <TableRow key={c.name}>
                   <TableCell sx={{ fontFamily: mono, fontSize: 13 }}>{c.name}</TableCell>
                   <TableCell sx={{ fontFamily: mono, fontSize: 13, wordBreak: 'break-all' }}>{c.domains.join(', ')}</TableCell>
-                  <TableCell>{c.expiresAt ? formatDate(c.expiresAt) : '—'}</TableCell>
-                  <TableCell>
-                    <Chip size="small" color={daysColor(c.daysLeft)} label={c.daysLeft === null ? 'unknown' : c.daysLeft < 0 ? 'expired' : `${c.daysLeft} days`} />
-                  </TableCell>
+                  {showExpiry && <TableCell>{c.expiresAt ? formatDate(c.expiresAt) : '—'}</TableCell>}
+                  {showExpiry && (
+                    <TableCell>
+                      <Chip size="small" color={daysColor(c.daysLeft)} label={c.daysLeft === null ? 'unknown' : c.daysLeft < 0 ? 'expired' : `${c.daysLeft} days`} />
+                    </TableCell>
+                  )}
+                  {canRenew && (
                   <TableCell align="right">
                     <Button size="small" startIcon={busy === c.name ? <CircularProgress size={12} /> : <AutorenewIcon />} disabled={!!busy || sync.ssl.forceRenew.includes(c.name)} onClick={() => setConfirm(c.name)}>
                       {sync.ssl.forceRenew.includes(c.name) ? 'Queued' : 'Renew now'}
                     </Button>
                   </TableCell>
+                  )}
                 </TableRow>
               ))}
               {!certs.length && (
@@ -960,6 +973,7 @@ function CertificatesCard({ sync, onChange }: { sync: SyncStatus; onChange: (s: 
           </Table>
         </TableContainer>
 
+        {canSchedule && (
         <Box component="form" noValidate onSubmit={form.handleSubmit(save)}>
           <Grid container spacing={2} sx={{ alignItems: 'flex-start' }}>
             <Grid size={{ xs: 12, sm: 4 }}>
@@ -975,6 +989,7 @@ function CertificatesCard({ sync, onChange }: { sync: SyncStatus; onChange: (s: 
             </Grid>
           </Grid>
         </Box>
+        )}
         {sync.ssl.lastFullCheckOutput && (
           <Box component="details">
             <Typography component="summary" variant="body2" sx={{ cursor: 'pointer' }}>

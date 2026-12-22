@@ -14,12 +14,19 @@ import { slugify } from '../lib/text.js';
 import { sniffImage, uniqueFilename, zipUpload, IMAGE_EXT } from '../lib/uploads.js';
 import { config } from '../config.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
-import { requireFeature } from '../lib/features.js';
+import { featureOn, requireFeature } from '../lib/features.js';
 import { deleteRevisions, pick, POST_SNAPSHOT_KEYS, recordRevision } from '../lib/revisions.js';
 import { Revision, serializeRevision } from '../models/Revision.js';
 
 export const postsRouter = Router();
 postsRouter.use(requireAuth, requirePermission('blogs'));
+
+/** Blog → Schedule posts for later (Settings → Advanced): off means a post can only go live now. */
+function assertSchedulingAllowed(input: { status: string; publishedAt?: Date | null }) {
+  if (input.status === 'published' && input.publishedAt && input.publishedAt.getTime() > Date.now() + 60_000 && !featureOn('blog.schedule.picker')) {
+    throw new HttpError(400, 'Scheduling posts is switched off in Settings → Advanced.', { publishedAt: 'Scheduling is switched off: leave the date empty or use a past date' });
+  }
+}
 
 const withAuthors = async (input: PostInput) => {
   const { ids, names } = await resolveAuthors(input.authors, input.authorName);
@@ -56,7 +63,10 @@ postsRouter.get('/', ah(async (req, res) => {
     filter.$or = [{ title: rx }, { slug: rx }, { excerpt: rx }, { tags: rx }];
   }
   const status = str(req.query.status);
-  if (status === 'draft' || status === 'published') filter.status = status;
+  if (status === 'draft') filter.status = 'draft';
+  // A published post whose date is still ahead is "scheduled": not live until then.
+  else if (status === 'published') Object.assign(filter, { status: 'published', publishedAt: { $lte: new Date() } });
+  else if (status === 'scheduled') Object.assign(filter, { status: 'published', publishedAt: { $gt: new Date() } });
   const category = str(req.query.category);
   if (category) filter.categorySlugs = slugify(category);
   const [items, total] = await Promise.all([
@@ -277,6 +287,7 @@ postsRouter.get('/:id', ah(async (req, res) => {
 
 postsRouter.post('/', requireFeature('blog.posts.create'), ah(async (req, res) => {
   const input = await validate(postSchema, req.body);
+  assertSchedulingAllowed(input);
   const doc = toDoc(await withAuthors(input));
   await assertSlugFree(doc.slug);
   const post = await Post.create({ ...doc, createdBy: req.admin!._id, updatedBy: req.admin!._id });
@@ -287,6 +298,7 @@ postsRouter.post('/', requireFeature('blog.posts.create'), ah(async (req, res) =
 postsRouter.put('/:id', ah(async (req, res) => {
   const post = await findPost(String(req.params.id));
   const input = await validate(postSchema, req.body);
+  assertSchedulingAllowed(input);
   const doc = toDoc(await withAuthors(input));
   await assertSlugFree(doc.slug, String(post._id));
   const before = snapshotOf(post);

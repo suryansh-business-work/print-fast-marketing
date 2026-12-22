@@ -1,5 +1,8 @@
 import { Router } from 'express';
+import * as yup from 'yup';
 import { ah, HttpError, validate } from '../lib/http.js';
+import { clearRendered } from '../lib/pageIndex.js';
+import { featureOn, requireFeature } from '../lib/features.js';
 import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { buildAllowList, cleanIp, ipAllowed, loadPreferences, preferencesNow, preferencesSchema, savePreferences, type Preferences } from '../lib/preferences.js';
 import { getSettingsDoc } from '../models/Setting.js';
@@ -25,8 +28,21 @@ preferencesRouter.get('/', ah(async (req, res) => {
   res.json({ preferences: await loadPreferences(), yourIp: cleanIp(req.ip) });
 }));
 
+/** Pages are cached with the menus rewritten, so a change to the blog switch must drop them. */
+async function persist(input: Preferences) {
+  const wasOn = preferencesNow().blog.enabled;
+  const saved = await savePreferences(input);
+  if (wasOn !== saved.blog.enabled) clearRendered();
+  return saved;
+}
+
 preferencesRouter.put('/', ah(async (req, res) => {
-  const input = (await validate(preferencesSchema, req.body)) as Preferences;
+  // Blog and RSS options have their own page (PUT /blog); a body without them keeps what is saved.
+  const cur = preferencesNow();
+  const body = { blog: cur.blog, feed: cur.feed, ...(req.body ?? {}) };
+  const input = (await validate(preferencesSchema, body)) as Preferences;
+  // Switched off in Settings → Advanced: the time zone stays as saved.
+  if (!featureOn('preferences.timezone')) input.locale.timeZone = cur.locale.timeZone;
   // Never let an admin lock themselves out with the IP allow-list.
   const list = buildAllowList(input.security.adminIps);
   if (list && !ipAllowed(req.ip, list) && req.via === 'admin') {
@@ -34,7 +50,24 @@ preferencesRouter.put('/', ah(async (req, res) => {
       'security.adminIps': `Add your own IP (${cleanIp(req.ip)}) to the list`,
     });
   }
-  res.json({ preferences: await savePreferences(input), yourIp: cleanIp(req.ip) });
+  res.json({ preferences: await persist(input), yourIp: cleanIp(req.ip) });
+}));
+
+/** Settings → Blog: on/off switch, reading options and RSS feed; the rest of the preferences stay as saved. */
+preferencesRouter.get('/blog', requireFeature('blog.settings'), ah(async (_req, res) => {
+  const p = await loadPreferences();
+  res.json({ blog: p.blog, feed: p.feed });
+}));
+preferencesRouter.put('/blog', requireFeature('blog.settings'), ah(async (req, res) => {
+  const asked = await validate(yup.object({ blog: preferencesSchema.fields.blog, feed: preferencesSchema.fields.feed }), req.body);
+  const cur = preferencesNow();
+  // Each part is its own switch in Settings → Advanced; a part that is off keeps what is saved.
+  const blog = { ...(asked.blog as Preferences['blog']) };
+  if (!featureOn('blog.settings.switch')) blog.enabled = cur.blog.enabled;
+  if (!featureOn('blog.settings.reading')) Object.assign(blog, { postsPerPage: cur.blog.postsPerPage, relatedPosts: cur.blog.relatedPosts, showReadingTime: cur.blog.showReadingTime });
+  const feed = featureOn('blog.settings.rss') ? (asked.feed as Preferences['feed']) : cur.feed;
+  const saved = await persist({ ...cur, blog, feed } as Preferences);
+  res.json({ blog: saved.blog, feed: saved.feed });
 }));
 
 // Secrets and internal fields left out of the export.

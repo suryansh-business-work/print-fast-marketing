@@ -7,6 +7,8 @@ import type { Permission } from '../../types';
 import GeneralTab from './GeneralTab';
 import PreferencesTab from './PreferencesTab';
 import SmtpTab from './SmtpTab';
+import BlogTab from './BlogTab';
+import SslTab from './SslTab';
 import FormsTab from './FormsTab';
 import AdminsTab from './AdminsTab';
 import ServerTab from './ServerTab';
@@ -43,6 +45,15 @@ const TABS: TabDef[] = [
     perm: 'settings',
     element: <PreferencesTab />,
   },
+  {
+    key: 'blog',
+    label: 'Blog',
+    title: 'Blog',
+    subtitle: 'Switch the blog on or off for visitors, and set how it lists posts and its RSS feed.',
+    perm: 'settings',
+    feature: 'blog.settings',
+    element: <BlogTab />,
+  },
   { key: 'smtp', label: 'Email (SMTP)', perm: 'settings', element: <SmtpTab /> },
   {
     key: 'forms',
@@ -50,7 +61,7 @@ const TABS: TabDef[] = [
     title: 'Form submissions',
     subtitle: 'Who is emailed when someone fills in a form on the website, and whether the visitor gets a confirmation.',
     perm: 'settings',
-    feature: 'forms',
+    feature: 'forms.notifications',
     element: <FormsTab />,
   },
   { key: 'seo', label: 'SEO & GEO', title: 'SEO & GEO', subtitle: 'How print-fast.com, the shop and the blog appear in Google, social shares and AI search.', perm: 'settings', feature: 'seo', element: <SeoTab /> },
@@ -65,6 +76,15 @@ const TABS: TabDef[] = [
   },
   { key: 'redirects', label: 'Redirects', title: 'Redirects', subtitle: 'Send old or short addresses to the right page (301 / 302).', perm: 'settings', feature: 'redirects', element: <RedirectsTab /> },
   { key: 'tracking', label: 'Tracking & pixels', title: 'Tracking & pixels', subtitle: "Analytics, ad pixels and other tags, loaded only with the visitor's cookie consent.", perm: 'settings', feature: 'tracking', element: <TrackingTab /> },
+  {
+    key: 'ssl',
+    label: 'SSL certificates',
+    title: 'SSL certificates',
+    subtitle: 'When each HTTPS certificate expires, renew one now, and the schedule that renews them automatically.',
+    perm: 'settings',
+    feature: 'domains.ssl',
+    element: <SslTab />,
+  },
   { key: 'domains', label: 'Domains & DNS', title: 'Domains & DNS', subtitle: 'The domains the websites answer on, their A records and DNS checks.', perm: 'settings', feature: 'domains', element: <DomainsTab /> },
   { key: 'openai', label: 'OpenAI', title: 'OpenAI', subtitle: 'Your OpenAI key, for writing blog posts and editing pages from a prompt.', perm: 'settings', feature: 'openai', element: <OpenAiTab /> },
   { key: 'admins', label: 'Admins', perm: 'admins', element: <AdminsTab /> },

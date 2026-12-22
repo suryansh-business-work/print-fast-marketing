@@ -301,16 +301,49 @@ Until that setting is first saved it falls back to the old behaviour (General ad
 | POST | `/smtp/test` | `{ to: string }` | `{ ok: true, messageId }` or `502 { error }` with the SMTP error |
 | GET | `/server` | — | `{ stats: ServerStats }` |
 
-## Dashboard — `GET /api/cms/dashboard` (any signed-in admin)
+### Terminal — `/api/cms/settings/terminal`
+
+A shell command inside the CMS container. Needs ALL of: the `server.terminal` switch (off by default, Settings → Advanced), a browser session of an **owner** (API tokens and MCP apps get 403), and the advanced password (`X-PF-Advanced` token from `POST /features/unlock`, else 423). One command at a time per person, 30 per minute; every command is written to the server log.
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| GET | `/` | — | `{ user, hostname, platform, node, cwd, shell, limits, suggestions[] }` |
+| POST | `/exec` | `{ command: string (≤ 2000), cwd?: string }` | `{ output, exitCode \| null, cwd, durationMs, timedOut, truncated }`; 30 s and 200 KB limits, no stdin |
+
+### Blog and time zone
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| GET / PUT | `/api/cms/preferences/blog` | `{ blog: { enabled, postsPerPage, relatedPosts, showReadingTime }, feed: { enabled, items } }` | same shape. `blog.enabled: false` makes `/blog`, the RSS feed and blog sitemaps answer 404 and removes Blog links from the website menus |
+| GET | `/api/cms/navigation`, `/api/cms/navigation/:site` | — | responses now include `blogEnabled` (the Navigation editor shows blog links in red when false) |
+
+## Dashboard — `/api/cms/dashboard` (any signed-in admin)
+
+`GET /?days=7|30|90` (default 30). Each block is omitted (`null` / empty) when the person lacks the permission or its switch in Settings → Advanced → Dashboard is off; `features` says which are on.
 
 ```ts
 {
-  posts: { published: number; draft: number; total: number };
-  submissions: { total: number; unread: number; last7Days: number };
-  recentSubmissions: Submission[];   // 5 newest (empty if no `forms` permission)
-  recentPosts: Post[];               // 5 newest, content omitted (empty if no `blogs` permission)
+  range: { days: number; from: string; to: string; timeZone: string };
+  blogEnabled: boolean;              // Settings → Blog switch
+  posts: { published: number; draft: number; scheduled: number; total: number };   // scheduled = published with a future publishedAt
+  submissions: { total: number; unread: number; last7Days: number; inRange: number; previous: number };
+  pages: { published: number; draft: number; bySite: { main: {published; draft}; shop: {published; draft} } } | null;
+  charts: {
+    submissionsByDay: { date: 'YYYY-MM-DD'; count: number }[] | null;   // site time zone, one row per day
+    submissionsByForm: { form: string; count: number }[] | null;
+    submissionsByWeekday: { name: string; count: number }[] | null;      // Sunday … Saturday
+    topPages: { path: string; count: number }[] | null;
+    submissionStatus: { new: number; read: number; archived: number } | null;
+    publishedByMonth: { month: 'YYYY-MM'; posts: number; pages: number }[] | null;   // last 6 months
+  };
+  insights: { id: string; tone: 'critical' | 'warning' | 'info' | 'good'; title: string; detail: string; href?: string; hrefLabel?: string }[];   // up to 7, worst first
+  features: Record<'stats' | 'insights' | 'trend' | 'forms' | 'weekday' | 'pages' | 'inbox' | 'content' | 'recent', boolean>;
+  recentSubmissions: Submission[];   // 5 newest
+  recentPosts: Post[];               // 5 newest, content omitted
 }
 ```
+
+`GET /activity?month=YYYY-MM` → `{ month, timeZone, events: { id, at, day, kind, title, detail, href? }[], truncated }`, what happened on each day (submissions, posts published / scheduled, pages published, edits, uploads). `kind` is `submission | post-published | post-scheduled | page-published | edit | media`. 403 when `dashboard.calendar` is off.
 
 ## Public blog API — `/api/cms/public` (no auth, published posts only)
 

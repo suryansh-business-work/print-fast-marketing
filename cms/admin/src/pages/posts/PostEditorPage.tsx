@@ -28,6 +28,7 @@ import {
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
 import FormTextField from '../../components/FormTextField';
 import RichEditor from '../../components/RichEditor';
 import StatusChip from '../../components/StatusChip';
@@ -36,8 +37,10 @@ import LoadingScreen from '../../components/LoadingScreen';
 import { useNotify } from '../../components/Notify';
 import { api, errorMessage } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
+import { useFeatures } from '../../features/FeaturesContext';
 import type { Post, PostStatus, PostsMeta } from '../../types';
-import { formatDateTime, slugify, timeAgo } from '../../utils/format';
+import { formatDateTime, localInputToIso, postState, slugify, timeAgo } from '../../utils/format';
+import { deviceZone, describeZone } from '../../utils/timeZones';
 import { applyServerErrors, FORM_MODES } from '../../utils/forms';
 import AuthorPicker from './AuthorPicker';
 import CoverImageCard from './CoverImageCard';
@@ -66,6 +69,9 @@ export default function PostEditorPage() {
   const navigate = useNavigate();
   const notify = useNotify();
   const { user } = useAuth();
+  const { on } = useFeatures();
+  const schedOn = on('blog.schedule.picker');
+  const stateOn = on('blog.schedule.status');
 
   const [post, setPost] = useState<Post | null>(null);
   const [loading, setLoading] = useState(!isNew);
@@ -92,6 +98,7 @@ export default function PostEditorPage() {
   const slug = useWatch({ control, name: 'slug' });
   const excerpt = useWatch({ control, name: 'excerpt' });
   const coverImage = useWatch({ control, name: 'coverImage' });
+  const publishedAtValue = useWatch({ control, name: 'publishedAt' });
 
   // Load the post when editing.
   useEffect(() => {
@@ -177,7 +184,14 @@ export default function PostEditorPage() {
           setPost(saved);
           reset(postToForm(saved));
           setSlugEdited(true);
-          const verb = target === 'published' ? (post?.status === 'published' ? 'Post updated' : 'Post published') : 'Draft saved';
+          const verb =
+            target === 'published'
+              ? postState(saved) === 'scheduled'
+                ? `Post scheduled for ${formatDateTime(saved.publishedAt)}`
+                : post?.status === 'published'
+                  ? 'Post updated'
+                  : 'Post published'
+              : 'Draft saved';
           notify(verb);
           if (isNew) {
             skipLoadFor.current = saved.id;
@@ -206,6 +220,14 @@ export default function PostEditorPage() {
     );
 
   const isPublished = post?.status === 'published';
+  const savedState = post ? (stateOn ? postState(post) : post.status) : null;
+  const isScheduled = savedState === 'scheduled';
+  const isLive = isPublished && !isScheduled;
+  // What pressing the main button will do, judged from the date in the form right now.
+  const formIso = localInputToIso(publishedAtValue);
+  const willSchedule = schedOn && !!formIso && new Date(formIso).getTime() > Date.now();
+  const primaryLabel = willSchedule ? (isScheduled ? 'Update schedule' : 'Schedule') : isPublished ? 'Update' : 'Publish';
+  const zoneInfo = describeZone(deviceZone());
   const busy = saving !== null;
 
   const applyAiDraft = (d: AiBlogDraft) => {
@@ -235,7 +257,7 @@ export default function PostEditorPage() {
         onClick={() => submit('draft')}
         startIcon={saving === 'draft' ? <CircularProgress size={16} color="inherit" /> : undefined}
       >
-        {isPublished ? 'Unpublish (save as draft)' : 'Save draft'}
+        {isScheduled ? 'Cancel schedule (save as draft)' : isPublished ? 'Unpublish (save as draft)' : 'Save draft'}
       </Button>
       <Button
         variant="contained"
@@ -243,7 +265,7 @@ export default function PostEditorPage() {
         onClick={() => submit('published')}
         startIcon={saving === 'published' ? <CircularProgress size={16} color="inherit" /> : undefined}
       >
-        {isPublished ? 'Update' : 'Publish'}
+        {primaryLabel}
       </Button>
     </>
   );
@@ -260,7 +282,7 @@ export default function PostEditorPage() {
               <Typography variant="h4" component="h1" noWrap>
                 {isNew ? 'New post' : 'Edit post'}
               </Typography>
-              {post && <StatusChip status={post.status} />}
+              {post && savedState && <StatusChip status={savedState} />}
               {isDirty && <Chip size="small" label="Unsaved changes" color="warning" variant="outlined" />}
             </Box>
             {post && (
@@ -271,7 +293,7 @@ export default function PostEditorPage() {
           </Box>
         </Box>
         <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-          {isPublished && (
+          {isLive && post && (
             <Button href={`/blog/${post.slug}/`} target="_blank" rel="noopener" color="secondary" endIcon={<OpenInNewIcon />}>
               View live
             </Button>
@@ -375,6 +397,11 @@ export default function PostEditorPage() {
           <Stack spacing={2.5} sx={{ position: { lg: 'sticky' }, top: { lg: 88 } }}>
             <SectionCard title="Publishing">
               <Stack spacing={2}>
+                {isScheduled && post && (
+                  <Alert severity="info" icon={<EventAvailableOutlinedIcon fontSize="inherit" />}>
+                    Scheduled: this post goes live on <strong>{formatDateTime(post.publishedAt)}</strong>. Until then visitors can’t see it.
+                  </Alert>
+                )}
                 <Controller
                   control={control}
                   name="status"
@@ -390,7 +417,8 @@ export default function PostEditorPage() {
                   name="publishedAt"
                   render={({ field, fieldState }) => (
                     <DateTimePicker
-                      label="Publish date"
+                      label={schedOn ? 'Publish date' : 'Published on'}
+                      disabled={!schedOn}
                       value={field.value ? dayjs(field.value) : null}
                       onChange={(d) => field.onChange(d && d.isValid() ? d.format('YYYY-MM-DDTHH:mm') : '')}
                       onClose={field.onBlur}
@@ -406,7 +434,13 @@ export default function PostEditorPage() {
                           error: !!fieldState.error,
                           helperText:
                             fieldState.error?.message ??
-                            (post?.publishedAt ? `Currently ${formatDateTime(post.publishedAt)}` : 'Leave blank to use the moment it is first published'),
+                            (!schedOn
+                              ? 'Scheduling is switched off in Settings → Advanced.'
+                              : willSchedule
+                                ? `Will go live at this time (${zoneInfo.offset}, ${zoneInfo.city}). Press “${primaryLabel}” to schedule it.`
+                                : post?.publishedAt
+                                  ? `Currently ${formatDateTime(post.publishedAt)}. Pick a future time to schedule.`
+                                  : `Leave blank to publish right away, or pick a future time to schedule (${zoneInfo.offset}, ${zoneInfo.city}).`),
                         },
                       }}
                     />

@@ -4,6 +4,8 @@
  *
  * - locale.*           admin date formatting (GET /preferences/display → cms/admin/src/utils/format.ts)
  * - blog.*, feed.*     the blog, in-process via globalThis.__pfBlogPrefs (cms/blog/src/lib/blog.ts)
+ * - blog.enabled        off = /blog answers 404 (blogOffMiddleware, index.ts), the blog's sitemap/llms entries
+ *                       are dropped and links to it are removed from the site menus (lib/navigation.ts)
  * - media.*            lib/uploads.ts uploadPolicy (size and kinds of uploads)
  * - maintenance.*      maintenanceMiddleware (index.ts), 503 page for visitors
  * - security.sessionDays     config.sessionDays (lib/session.ts reads it at sign-in)
@@ -67,6 +69,8 @@ export const preferencesSchema = yup.object({
     dateFormat: yup.string().oneOf([...DATE_FORMATS]).default('medium'),
   }),
   blog: yup.object({
+    /** Off: the blog is not served and its link leaves the website menus. */
+    enabled: yup.boolean().default(true),
     postsPerPage: yup.number().typeError('Enter a number').integer().min(3, 'At least 3').max(48, 'At most 48').default(12),
     relatedPosts: yup.number().typeError('Enter a number').integer().min(0).max(3, 'At most 3').default(3),
     showReadingTime: yup.boolean().default(true),
@@ -130,6 +134,7 @@ function wire(p: Preferences) {
   allowList = buildAllowList(p.security.adminIps);
   // The blog runs in this process (cms/blog/src/lib/blog.ts reads it per request).
   (globalThis as Record<string, unknown>).__pfBlogPrefs = () => ({
+    enabled: current.blog.enabled,
     postsPerPage: current.blog.postsPerPage,
     relatedPosts: current.blog.relatedPosts,
     showReadingTime: current.blog.showReadingTime,
@@ -164,6 +169,9 @@ export async function savePreferences(p: Preferences) {
   wire(p);
   return current;
 }
+
+/** Settings → Blog: false = the blog is switched off. */
+export const blogEnabled = () => current.blog.enabled;
 
 export const loginAttemptsLimit = () => current.security.loginAttempts;
 
@@ -247,5 +255,30 @@ export function maintenanceMiddleware(skip: (req: Request) => boolean, siteName:
         res.type('html').send(maintenancePage(m, siteName()));
       })
       .catch(next);
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Blog switched off (Settings → Blog)
+// ---------------------------------------------------------------------------
+export function blogOffPage(siteName: string) {
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Page not found · ${escapeHtml(siteName)}</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f8fafc;color:#0f172a;font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:24px}
+main{max-width:520px;text-align:center}h1{font-size:clamp(28px,5vw,40px);line-height:1.15;margin:0 0 12px}p{color:#475569;margin:0 0 20px}
+a{display:inline-block;padding:12px 22px;border-radius:999px;background:#c8161d;color:#fff;font-weight:600;text-decoration:none}</style>
+</head><body><main><h1>Page not found</h1><p>The page you are looking for isn’t available.</p><a href="/">Back to the home page</a></main></body></html>`;
+}
+
+/**
+ * 404 for everything under /blog while the blog is switched off. Signed-in admins get it too:
+ * the switch is a real "off", and Settings → Blog is where to turn it back on.
+ */
+export function blogOffMiddleware(skip: (req: Request) => boolean, siteName: () => string) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (current.blog.enabled || skip(req)) return next();
+    if (req.path !== '/blog' && !req.path.startsWith('/blog/')) return next();
+    res.status(404).set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }).type('html').send(blogOffPage(siteName()));
   };
 }

@@ -15,6 +15,7 @@ import { config } from '../config.js';
 import { getSettingsDoc } from '../models/Setting.js';
 import { Page, pagePath } from '../models/Page.js';
 import { Post } from '../models/Post.js';
+import { blogEnabled } from './preferences.js';
 import { Author } from '../models/Author.js';
 import { featureOn } from './features.js';
 import { overrideFor, robotsTxt, seoStateNow } from './seo.js';
@@ -207,7 +208,7 @@ export async function sitemapEntries(site: SiteKey, cfg: SitemapConfig): Promise
       else add(path, r.updatedAt ? new Date(r.updatedAt) : null);
     }
   }
-  if (site === 'main' && (cfg.include.posts || cfg.include.taxonomies || cfg.include.authors)) {
+  if (site === 'main' && blogEnabled() && (cfg.include.posts || cfg.include.taxonomies || cfg.include.authors)) {
     const posts = await Post.find({ status: 'published', publishedAt: { $lte: new Date() }, noindex: { $ne: true } })
       .select('slug updatedAt categories tags authors')
       .lean();
@@ -246,7 +247,7 @@ export async function buildSitemap(site: SiteKey, cfg: SitemapConfig): Promise<{
     const locs: string[] = [];
     if (cfg.include.builtIn) locs.push(...(await staticSitemaps(site)));
     if (cfg.include.cmsPages) locs.push(`${origin}/pages-sitemap.xml`);
-    if (site === 'main' && (cfg.include.posts || cfg.include.taxonomies || cfg.include.authors)) locs.push(`${origin}/blog/sitemap.xml`);
+    if (site === 'main' && blogEnabled() && (cfg.include.posts || cfg.include.taxonomies || cfg.include.authors)) locs.push(`${origin}/blog/sitemap.xml`);
     const now = new Date().toISOString();
     const body = [...new Set(locs)].map((l) => `  <sitemap>\n    <loc>${escapeHtml(l)}</loc>\n    <lastmod>${now}</lastmod>\n  </sitemap>`).join('\n');
     return {

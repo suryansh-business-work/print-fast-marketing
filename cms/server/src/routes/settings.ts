@@ -9,6 +9,7 @@ import { encryptSecret } from '../lib/crypto.js';
 import { sendMail } from '../lib/mailer.js';
 import { submissionEmail, testEmail } from '../lib/emails.js';
 import { formSettingsSchema, resolveFormSettings } from '../lib/formSettings.js';
+import { featureOn, requireFeature } from '../lib/features.js';
 import { diskStats, dirUsage } from '../lib/uploads.js';
 import { config } from '../config.js';
 import { invalidateSeo, loadSeoState } from '../lib/seo.js';
@@ -67,13 +68,18 @@ const formsPayload = (s: Awaited<ReturnType<typeof getSettingsDoc>>) => ({
   smtpConfigured: Boolean(s.smtp?.host && (s.smtp?.fromEmail || s.smtp?.user)),
 });
 
-settingsRouter.get('/forms', ah(async (_req, res) => {
+settingsRouter.get('/forms', requireFeature('forms.notifications'), ah(async (_req, res) => {
   res.json(formsPayload(await getSettingsDoc()));
 }));
 
-settingsRouter.put('/forms', ah(async (req, res) => {
+settingsRouter.put('/forms', requireFeature('forms.notifications'), ah(async (req, res) => {
   const body = await validate(formSettingsSchema, req.body);
   const s = await getSettingsDoc();
+  const cur = resolveFormSettings(s);
+  // A part switched off in Settings → Advanced keeps what is saved.
+  if (!featureOn('forms.notifications.recipients')) body.recipients = cur.recipients;
+  if (!featureOn('forms.notifications.replyTo')) body.replyToSubmitter = cur.replyToSubmitter;
+  if (!featureOn('forms.notifications.visitorConfirm')) Object.assign(body, { confirmSubmitter: cur.confirmSubmitter, confirmSubject: cur.confirmSubject, confirmMessage: cur.confirmMessage });
   s.set('forms', body);
   s.markModified('forms');
   await s.save();
@@ -81,7 +87,7 @@ settingsRouter.put('/forms', ah(async (req, res) => {
 }));
 
 /** Sends a sample notification to the saved recipients, so the real path can be checked end to end. */
-settingsRouter.post('/forms/test', ah(async (req, res) => {
+settingsRouter.post('/forms/test', requireFeature('forms.notifications.test'), ah(async (req, res) => {
   const { recipients } = resolveFormSettings(await getSettingsDoc());
   if (!recipients.length) throw new HttpError(400, 'Save at least one recipient first, then send the test.');
   const by = req.admin!.name || req.admin!.email;

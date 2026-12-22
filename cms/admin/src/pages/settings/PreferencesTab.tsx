@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Controller, useForm, useWatch, type Resolver } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
@@ -20,6 +20,8 @@ import {
 } from '@mui/material';
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
 import FormTextField from '../../components/FormTextField';
+import TimeZonePicker from '../../components/TimeZonePicker';
+import { useFeatures } from '../../features/FeaturesContext';
 import ChipListField from '../../components/ChipListField';
 import LoadingScreen from '../../components/LoadingScreen';
 import { useNotify } from '../../components/Notify';
@@ -53,8 +55,6 @@ const schema = yup.object({
     timeZone: yup.string().trim().required('Pick a time zone'),
     dateFormat: yup.string().oneOf([...DATE_FORMATS]).required() as yup.Schema<(typeof DATE_FORMATS)[number]>,
   }),
-  blog: yup.object({ postsPerPage: int(3, 48), relatedPosts: int(0, 3), showReadingTime: yup.boolean().defined() }),
-  feed: yup.object({ enabled: yup.boolean().defined(), items: int(5, 100) }),
   media: yup.object({
     maxUploadMb: int(0, 500),
     allowedKinds: yup.array(yup.string().oneOf([...MEDIA_KINDS]).required()).min(1, 'Allow at least one kind of file').defined(),
@@ -74,14 +74,6 @@ const schema = yup.object({
   }),
 });
 type Values = yup.InferType<typeof schema>;
-
-const timeZones = (): string[] => {
-  try {
-    return (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf('timeZone');
-  } catch {
-    return ['UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Europe/London', 'Asia/Kolkata'];
-  }
-};
 
 function sampleDate(language: string, timeZone: string, style: string) {
   const d = new Date();
@@ -104,7 +96,7 @@ export default function PreferencesTab() {
   const [error, setError] = useState<string | null>(null);
   const [yourIp, setYourIp] = useState('');
   const [exporting, setExporting] = useState(false);
-  const zones = useMemo(timeZones, []);
+  const tzOn = useFeatures().on('preferences.timezone');
 
   const { control, handleSubmit, reset, setValue, getValues, setError: setFieldError, formState } = useForm<Values>({
     ...FORM_MODES,
@@ -124,12 +116,14 @@ export default function PreferencesTab() {
 
   const locale = useWatch({ control, name: 'locale' });
   const maintenance = useWatch({ control, name: 'maintenance.enabled' });
-  const feedOn = useWatch({ control, name: 'feed.enabled' });
 
   const onSubmit = async (v: Values) => {
     setError(null);
     try {
-      const r = await api.put<{ preferences: Values; yourIp: string }>('/preferences', v);
+      // Blog and RSS options live in Settings → Blog; they are never sent from here.
+      const { blog: _blog, feed: _feed, ...rest } = v as Values & { blog?: unknown; feed?: unknown };
+      void _blog; void _feed;
+      const r = await api.put<{ preferences: Values; yourIp: string }>('/preferences', rest);
       reset(r.preferences);
       setYourIp(r.yourIp);
       void loadDisplayPreferences();
@@ -181,11 +175,13 @@ export default function PreferencesTab() {
                 control={control}
                 name="locale.timeZone"
                 render={({ field, fieldState }) => (
-                  <Autocomplete
-                    options={zones}
-                    value={field.value ?? null}
-                    onChange={(_, v) => field.onChange(v ?? '')}
-                    renderInput={(p) => <TextField {...p} label="Time zone" error={!!fieldState.error} helperText={fieldState.error?.message ?? 'Dates show in this zone'} />}
+                  <TimeZonePicker
+                    value={field.value ?? ''}
+                    onChange={field.onChange}
+                    language={locale?.language}
+                    error={!!fieldState.error}
+                    helperText={fieldState.error?.message ?? (tzOn ? undefined : 'Switched off in Settings → Advanced, so the saved zone stays.')}
+                    disabled={!tzOn}
                   />
                 )}
               />
@@ -197,26 +193,6 @@ export default function PreferencesTab() {
                 <MenuItem value="long">Long (December 16, 2026)</MenuItem>
                 <MenuItem value="iso">ISO (2026-12-16)</MenuItem>
               </FormTextField>
-            </Grid>
-          </Grid>
-        </SettingsSection>
-
-        <SettingsSection id="pref-blog" title="Blog reading" description="How the blog at print-fast.com/blog lists and shows posts.">
-          <Grid container spacing={2}>
-            <Grid size={{ xs: 12, sm: 4 }}>
-              <FormTextField control={control} name="blog.postsPerPage" label="Posts per page" type="number" numeric helperText="Blog home, categories, tags, search (3–48)" />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 4 }}>
-              <FormTextField control={control} name="blog.relatedPosts" label="Related posts under a post" type="number" numeric helperText="0 hides the section (up to 3)" />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 4 }}>
-              <SwitchRow control={control} name="blog.showReadingTime" title="Show reading time" description="“5 min read” on cards and posts." />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 4 }}>
-              <SwitchRow control={control} name="feed.enabled" title="RSS feed" description="print-fast.com/blog/rss.xml" />
-            </Grid>
-            <Grid size={{ xs: 12, sm: 4 }}>
-              <FormTextField control={control} name="feed.items" label="Posts in the feed" type="number" numeric disabled={!feedOn} helperText="Newest first (5–100)" />
             </Grid>
           </Grid>
         </SettingsSection>

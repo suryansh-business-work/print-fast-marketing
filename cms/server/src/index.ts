@@ -15,6 +15,7 @@ import { mediaRouter } from './routes/media.js';
 import { submissionsRouter } from './routes/submissions.js';
 import { formsRouter } from './routes/forms.js';
 import { settingsRouter } from './routes/settings.js';
+import { terminalRouter } from './routes/terminal.js';
 import { dashboardRouter } from './routes/dashboard.js';
 import { publicRouter } from './routes/public.js';
 import { pagesRouter } from './routes/pages.js';
@@ -53,7 +54,7 @@ import { preferencesRouter } from './routes/preferences.js';
 import { applyNavigation, navigationActive, onNavigationChange, startNavigation } from './lib/navigation.js';
 import { redirectMiddleware, startRedirects } from './lib/redirects.js';
 import { loadSiteFiles, siteFilesMiddleware } from './lib/siteFiles.js';
-import { adminIpGuard, loadPreferences, maintenanceMiddleware } from './lib/preferences.js';
+import { adminIpGuard, blogEnabled, blogOffMiddleware, loadPreferences, maintenanceMiddleware } from './lib/preferences.js';
 import { clearRendered } from './lib/pageIndex.js';
 
 type AstroHandler = (
@@ -143,6 +144,7 @@ api.use('/posts', requireFeature('blog.posts'), postsRouter);
 api.use('/media', requireFeature('media'), mediaRouter);
 api.use('/submissions', requireFeature('forms'), submissionsRouter);
 api.use('/forms', formsRouter);
+api.use('/settings/terminal', terminalRouter);
 api.use('/settings', settingsRouter);
 api.use('/dashboard', dashboardRouter);
 api.use('/public', publicRouter);
@@ -319,7 +321,8 @@ function mountPages(handler: AstroHandler) {
       // A built-in page: serve the static original with live SEO, overrides and tracking.
       const path = slug ? `/${slug}/` : '/';
       // Also served when a menu of the site is managed in the CMS (Navigation), so the new menu shows.
-      if ((!seoOn() && !navigationActive(site)) || req.path !== path || !isKnownSitePage(site, path)) return next();
+      // Also when the blog is off: the page is served through the CMS so links to /blog leave its menus.
+      if ((!seoOn() && !navigationActive(site) && blogEnabled()) || req.path !== path || !isKnownSitePage(site, path)) return next();
       const key = `seo:${site}:${path}`;
       let html = getRendered(key);
       if (!html) {
@@ -371,6 +374,8 @@ async function main() {
   // Before the blog and pages: maintenance mode (503), then redirects.
   app.use(maintenanceMiddleware(internalRequest, () => seoStateNow()?.seo.siteName || 'PrintFast'));
   app.use(redirectMiddleware(siteForHost, internalRequest));
+  // Settings → Blog off: /blog answers 404 (the CMS's own fragment requests still pass).
+  app.use(blogOffMiddleware(internalRequest, () => seoStateNow()?.seo.siteName || 'PrintFast'));
   await mountBlog();
   startPageIndex();
   app.use((_req, res) => res.status(404).type('text/plain').send('Not found'));

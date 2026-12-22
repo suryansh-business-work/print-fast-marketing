@@ -30,6 +30,7 @@ interface FeatureDef {
   key: string;
   label: string;
   description?: string;
+  defaultOff?: boolean;
   children?: FeatureDef[];
 }
 
@@ -51,16 +52,26 @@ function readToken(): { token: string; expiresAt: string } | null {
   }
 }
 
-/** Effective state: a key is on unless it or a parent is stored as false. */
+/** Keys that stay off until switched on (the server sends them as `defaultOff` in the tree). */
+const offByDefault = new Set<string>();
+const collectDefaultOff = (defs: FeatureDef[]) => {
+  for (const d of defs) {
+    if (d.defaultOff) offByDefault.add(d.key);
+    if (d.children) collectDefaultOff(d.children);
+  }
+};
+const ownState = (stored: Record<string, boolean>, key: string) => (offByDefault.has(key) ? stored[key] === true : stored[key] !== false);
+
+/** Effective state: a key is on unless it or a parent is off (stored false, or a default-off key not stored true). */
 const effective = (stored: Record<string, boolean>, key: string) => {
   const parts = key.split('.');
-  for (let i = 1; i <= parts.length; i++) if (stored[parts.slice(0, i).join('.')] === false) return false;
+  for (let i = 1; i <= parts.length; i++) if (!ownState(stored, parts.slice(0, i).join('.'))) return false;
   return true;
 };
 
 function FeatureRow({ def, depth, stored, onToggle }: { def: FeatureDef; depth: number; stored: Record<string, boolean>; onToggle: (key: string, on: boolean) => void }) {
   const [open, setOpen] = useState(depth === 0);
-  const ownOn = stored[def.key] !== false;
+  const ownOn = ownState(stored, def.key);
   const parentOff = !effective(stored, def.key) && ownOn;
   const kids = def.children ?? [];
   const offKids = kids.filter((k) => !effective(stored, k.key)).length;
@@ -129,6 +140,7 @@ export default function AdvancedTab() {
     if (!headers) return;
     try {
       const r = await api.get<AdvancedState>('/features/advanced', undefined, headers);
+      collectDefaultOff(r.tree);
       setState(r);
       setDraft(r.stored ?? {});
     } catch (err) {
@@ -167,7 +179,11 @@ export default function AdvancedTab() {
 
   const toggle = (key: string, on: boolean) => setDraft((d) => {
     const next = { ...d };
-    if (on) delete next[key];
+    // Default-off keys are "on" only when stored true; everything else is "off" only when stored false.
+    if (offByDefault.has(key)) {
+      if (on) next[key] = true;
+      else delete next[key];
+    } else if (on) delete next[key];
     else next[key] = false;
     return next;
   });

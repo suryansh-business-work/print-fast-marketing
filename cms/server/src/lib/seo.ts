@@ -11,6 +11,7 @@ import { getSettingsDoc } from '../models/Setting.js';
 import { SeoOverride } from '../models/SeoOverride.js';
 import { Page, pagePath } from '../models/Page.js';
 import { Post } from '../models/Post.js';
+import { blogEnabled } from './preferences.js';
 import { parseHtml } from './siteShell.js';
 import { escapeHtml } from './text.js';
 import { sitePages } from './sitePages.js';
@@ -290,7 +291,7 @@ export function applySeo(html: string, ctx: SeoContext): string {
   }
   for (const n of nodes) {
     const types = typesOf(n.data);
-    if (types.includes('WebSite') && ctx.site === 'main' && !n.data.potentialAction) {
+    if (types.includes('WebSite') && ctx.site === 'main' && blogEnabled() && !n.data.potentialAction) {
       n.data.potentialAction = {
         '@type': 'SearchAction',
         target: { '@type': 'EntryPoint', urlTemplate: `${config.publicUrl}/blog/search/?q={search_term_string}` },
@@ -421,7 +422,7 @@ export function robotsTxt(site: SiteKey) {
   for (const bot of BOT_NAMES) lines.push(`User-agent: ${bot}`);
   lines.push(...(seo.robots.allowAiCrawlers ? rules : ['Disallow: /']), '');
   lines.push(`Sitemap: ${origin}/sitemap-index.xml`, `Sitemap: ${origin}/pages-sitemap.xml`);
-  if (site === 'main') lines.push(`Sitemap: ${origin}/blog/sitemap.xml`);
+  if (site === 'main' && blogEnabled()) lines.push(`Sitemap: ${origin}/blog/sitemap.xml`);
   if (seo.llms.enabled) lines.push('', `# Summary for AI assistants: ${origin}/llms.txt`);
   return lines.join('\n') + '\n';
 }
@@ -463,7 +464,7 @@ export async function llmsTxt(site: SiteKey) {
     out.push('');
   }
 
-  if (site === 'main') {
+  if (site === 'main' && blogEnabled()) {
     const posts = await Post.find({ status: 'published', publishedAt: { $lte: new Date() }, noindex: { $ne: true } })
       .select('title slug excerpt seoDescription')
       .sort({ publishedAt: -1 })
@@ -475,7 +476,7 @@ export async function llmsTxt(site: SiteKey) {
       out.push('');
     }
   }
-  out.push('## Optional', '', `- [Sitemap](${origin}/sitemap-index.xml)`, ...(site === 'main' ? [`- [Blog sitemap](${origin}/blog/sitemap.xml)`] : []), '');
+  out.push('## Optional', '', `- [Sitemap](${origin}/sitemap-index.xml)`, ...(site === 'main' && blogEnabled() ? [`- [Blog sitemap](${origin}/blog/sitemap.xml)`] : []), '');
   return out.join('\n');
 }
 

@@ -1,3 +1,4 @@
+import { Link as RouterLink } from 'react-router-dom';
 import { useSite } from '../../features/SiteContext';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Controller, useForm, type Resolver } from 'react-hook-form';
@@ -20,6 +21,7 @@ import {
   FormControlLabel,
   Grid,
   IconButton,
+  Link,
   List,
   ListItemButton,
   ListItemText,
@@ -80,6 +82,24 @@ interface SiteResponse {
   site: Site;
   menus: NavMenu[];
   seoEnabled: boolean;
+  /** false = Settings → Blog is off, so links to /blog are hidden on the websites. */
+  blogEnabled: boolean;
+}
+
+/** A link to the blog: /blog/…, or print-fast.com/blog/…. */
+const isBlogLink = (href: string) => /^(https?:\/\/(www\.)?(shop\.)?print-fast\.com)?\/blog(\/|$|[?#])/i.test(href.trim());
+
+/** Red note under a blog link while the blog is switched off. */
+function BlogOffNote() {
+  return (
+    <Typography variant="caption" component="div" sx={{ color: 'error.main', fontWeight: 600, mt: 0.25 }}>
+      Hidden on the website: you have switched the blog off. To change this, go to{' '}
+      <Link component={RouterLink} to="/settings/blog" color="inherit" underline="always">
+        Blog settings
+      </Link>
+      .
+    </Typography>
+  );
 }
 
 interface LinkOption {
@@ -308,6 +328,7 @@ export default function NavigationPage() {
   const [menus, setMenus] = useState<NavMenu[] | null>(null);
   const [saved, setSaved] = useState<string>('');
   const [seoEnabled, setSeoEnabled] = useState(true);
+  const [blogEnabled, setBlogEnabled] = useState(true);
   const [selected, setSelected] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<'save' | 'import' | 'check' | null>(null);
@@ -328,6 +349,7 @@ export default function NavigationPage() {
       setMenus(r.menus);
       setSaved(JSON.stringify(r.menus));
       setSeoEnabled(r.seoEnabled);
+      setBlogEnabled(r.blogEnabled !== false);
       setSelected(0);
     } catch (err) {
       setError(errorMessage(err));
@@ -479,6 +501,15 @@ export default function NavigationPage() {
           Pages the CMS does not serve keep the built-in menu: when the CMS is unavailable, or for addresses not listed in the site&apos;s sitemap (such as the 404 page).
           {!seoEnabled && ' SEO & GEO is off, so built-in pages are passed through the CMS only while a menu of that site is switched on.'} Saved changes are live at once.
         </Alert>
+        {!blogEnabled && menus?.some((m) => m.items.some((i) => isBlogLink(i.href) || i.children.some((c) => isBlogLink(c.href)))) && (
+          <Alert severity="error">
+            You have switched the blog off, so the Blog link in these menus is hidden on the website (shown in red below). To change this option, go to{' '}
+            <Link component={RouterLink} to="/settings/blog" color="inherit" underline="always" sx={{ fontWeight: 700 }}>
+              Settings → Blog
+            </Link>
+            .
+          </Alert>
+        )}
         {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
       </Stack>
 
@@ -558,15 +589,16 @@ export default function NavigationPage() {
                         <Stack spacing={1} component="ol" sx={{ listStyle: 'none', p: 0, m: 0 }} aria-label={`Links of ${menu.label}`}>
                           {menu.items.map((item, i) => (
                             <Box component="li" key={item.id}>
-                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 1.25, borderRadius: 1.5, border: 1, borderColor: 'divider', bgcolor: 'background.paper' }}>
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 1.25, borderRadius: 1.5, border: 1, borderColor: !blogEnabled && isBlogLink(item.href) ? 'error.main' : 'divider', bgcolor: !blogEnabled && isBlogLink(item.href) ? '#fdecec' : 'background.paper' }}>
                                 <Box sx={{ minWidth: 0, flex: 1 }}>
-                                  <Typography sx={{ fontWeight: 600 }} noWrap>
+                                  <Typography sx={{ fontWeight: 600, color: !blogEnabled && isBlogLink(item.href) ? 'error.dark' : undefined }} noWrap>
                                     {item.label}
                                     {item.newTab && <OpenInNewIcon sx={{ fontSize: 14, ml: 0.75, verticalAlign: 'middle', color: 'text.secondary' }} aria-label="opens in a new tab" />}
                                   </Typography>
                                   <Typography variant="caption" color="text.secondary" noWrap component="div">
                                     {item.children.length ? `Dropdown · ${item.children.length} sub-item${item.children.length === 1 ? '' : 's'}` : item.href}
                                   </Typography>
+                                  {!blogEnabled && isBlogLink(item.href) && <BlogOffNote />}
                                 </Box>
                                 <RowActions
                                   label={item.label}
@@ -582,15 +614,16 @@ export default function NavigationPage() {
                               {item.children.length > 0 && (
                                 <Stack spacing={0.75} component="ol" sx={{ listStyle: 'none', p: 0, m: 0, mt: 0.75, pl: { xs: 2, sm: 4 } }} aria-label={`Sub-items of ${item.label}`}>
                                   {item.children.map((c, j) => (
-                                    <Box component="li" key={c.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 1, borderRadius: 1.5, bgcolor: 'action.hover' }}>
+                                    <Box component="li" key={c.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 1, borderRadius: 1.5, bgcolor: !blogEnabled && isBlogLink(c.href) ? '#fdecec' : 'action.hover', border: !blogEnabled && isBlogLink(c.href) ? 1 : 0, borderColor: 'error.main' }}>
                                       <SubdirectoryArrowRightIcon fontSize="small" sx={{ color: 'text.disabled' }} aria-hidden />
                                       <Box sx={{ minWidth: 0, flex: 1 }}>
-                                        <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap>
+                                        <Typography variant="body2" sx={{ fontWeight: 600, color: !blogEnabled && isBlogLink(c.href) ? 'error.dark' : undefined }} noWrap>
                                           {c.label}
                                         </Typography>
                                         <Typography variant="caption" color="text.secondary" noWrap component="div">
                                           {c.href}
                                         </Typography>
+                                        {!blogEnabled && isBlogLink(c.href) && <BlogOffNote />}
                                       </Box>
                                       <RowActions
                                         label={c.label}
@@ -634,7 +667,7 @@ export default function NavigationPage() {
                           </Typography>
                         )}
                         <Box component="ul" sx={{ listStyle: 'none', p: 0, m: 0, display: 'flex', flexDirection: menu.supportsChildren ? 'row' : 'column', flexWrap: 'wrap', gap: menu.supportsChildren ? 2 : 0.75 }}>
-                          {menu.items.map((item) => (
+                          {menu.items.filter((item) => blogEnabled || !isBlogLink(item.href)).map((item) => (
                             <Box component="li" key={item.id} sx={{ fontSize: 14 }}>
                               <Box
                                 component="a"
@@ -648,7 +681,7 @@ export default function NavigationPage() {
                               </Box>
                               {item.children.length > 0 && (
                                 <Box component="ul" sx={{ listStyle: 'none', pl: 1.5, m: 0, mt: 0.5, borderLeft: 2, borderColor: 'divider' }}>
-                                  {item.children.map((c) => (
+                                  {item.children.filter((c) => blogEnabled || !isBlogLink(c.href)).map((c) => (
                                     <Box component="li" key={c.id} sx={{ fontSize: 13, py: 0.25 }}>
                                       {c.label}
                                     </Box>

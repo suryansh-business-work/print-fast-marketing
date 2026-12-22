@@ -8,6 +8,7 @@ import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
 import PhotoLibraryOutlinedIcon from '@mui/icons-material/PhotoLibraryOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
 import MenuOpenOutlinedIcon from '@mui/icons-material/MenuOpenOutlined';
+import ShareOutlinedIcon from '@mui/icons-material/ShareOutlined';
 import type { Permission } from '../types';
 
 export interface NavLinkItem {
@@ -18,6 +19,8 @@ export interface NavLinkItem {
   any?: Permission[];
   /** Hidden when this feature switch (Settings → Advanced) is off. */
   feature?: string;
+  /** A small tag next to the label, e.g. "Soon". */
+  badge?: string;
   end?: boolean;
 }
 
@@ -50,5 +53,6 @@ export const NAV_ITEMS: NavItem[] = [
   { label: 'Navigation', to: '/navigation', icon: <MenuOpenOutlinedIcon />, any: ['pages', 'settings'], feature: 'navigation' },
   { label: 'Form submissions', to: '/submissions', icon: <InboxOutlinedIcon />, any: ['forms'], feature: 'forms' },
   { label: 'Media library', to: '/media', icon: <PhotoLibraryOutlinedIcon />, any: ['blogs', 'pages', 'settings'], feature: 'media' },
+  { label: 'Social', to: '/social', icon: <ShareOutlinedIcon />, feature: 'social', badge: 'Soon' },
   { label: 'Settings', to: '/settings', icon: <SettingsOutlinedIcon />, any: ['settings', 'admins'] },
 ];

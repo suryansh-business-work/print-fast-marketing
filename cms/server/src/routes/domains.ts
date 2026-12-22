@@ -36,6 +36,7 @@ import {
   type Domain,
   type DnsRecordInput,
 } from '../lib/domains.js';
+import { requireFeature } from '../lib/features.js';
 import { CERT_NAME_RX, loadSsl, queueRenew, requestCheck, saveSslSettings, sslSettingsSchema, syncStatus } from '../lib/domainSync.js';
 
 /** Domains & DNS. Mounted at /api/cms/domains behind requireFeature('domains'). */
@@ -75,14 +76,14 @@ domainsRouter.get('/status', ah(async (_req, res) => {
 }));
 
 // --- SSL (before the /:id routes, which would otherwise match "ssl") ----------------
-domainsRouter.put('/ssl', ah(async (req, res) => {
+domainsRouter.put('/ssl', requireFeature('domains.ssl.schedule'), ah(async (req, res) => {
   const input = await validate(sslSettingsSchema, req.body);
   await saveSslSettings(input);
   res.json(await syncStatus());
 }));
 
 /** "Renew now": the agent force-renews this certificate at its next run (within a minute). */
-domainsRouter.post('/ssl/renew', ah(async (req, res) => {
+domainsRouter.post('/ssl/renew', requireFeature('domains.ssl.renew'), ah(async (req, res) => {
   const { certName } = await validate(
     yup.object({ certName: yup.string().trim().required('Pick a certificate').matches(CERT_NAME_RX, 'Not a certificate name') }),
     req.body,
@@ -96,7 +97,7 @@ domainsRouter.post('/ssl/renew', ah(async (req, res) => {
 }));
 
 /** "Check now": a full certificate pass (certbot renew) at the agent's next run. */
-domainsRouter.post('/ssl/check', ah(async (_req, res) => {
+domainsRouter.post('/ssl/check', requireFeature('domains.ssl.schedule'), ah(async (_req, res) => {
   await requestCheck();
   res.json(await syncStatus());
 }));

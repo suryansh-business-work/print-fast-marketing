@@ -12,6 +12,7 @@ import { useNotify } from '../../components/Notify';
 import { api, errorMessage } from '../../api/client';
 import type { FormMailSettings } from '../../types';
 import { FORM_MODES } from '../../utils/forms';
+import { useFeatures } from '../../features/FeaturesContext';
 import { SettingsSection, SwitchRow } from './seo/parts';
 import { applyNestedServerErrors } from './seo/seoSettingsForm';
 
@@ -67,6 +68,11 @@ const tidy = (v: FormMailSettings): FormMailSettings => ({
 });
 
 export default function FormsTab() {
+  const { on: flag } = useFeatures();
+  const recipientsOn = flag('forms.notifications.recipients');
+  const replyToOn = flag('forms.notifications.replyTo');
+  const confirmOn = flag('forms.notifications.visitorConfirm');
+  const testOn = flag('forms.notifications.test');
   const notify = useNotify();
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -157,6 +163,7 @@ export default function FormsTab() {
             />
             <Collapse in={enabled} unmountOnExit>
               <Stack spacing={2.5}>
+                {recipientsOn && (
                 <ChipListField
                   control={control}
                   name="recipients"
@@ -166,12 +173,16 @@ export default function FormsTab() {
                   check={(v) => (isEmail(v.toLowerCase()) ? undefined : 'Enter a valid email address')}
                   helperText={`Your team's addresses. Type one and press Enter or comma, or paste several. Up to ${MAX_RECIPIENTS}.`}
                 />
+                )}
+                {replyToOn && (
                 <SwitchRow
                   control={control}
                   name="replyToSubmitter"
                   title="Replies go to the visitor"
                   description="When your team presses Reply, the message is addressed to the person who filled in the form. Needs an email field in the form."
                 />
+                )}
+                {testOn && (
                 <Box>
                   <Button
                     variant="outlined"
@@ -191,12 +202,13 @@ export default function FormsTab() {
                     </Alert>
                   )}
                 </Box>
+                )}
               </Stack>
             </Collapse>
           </Stack>
         </SettingsSection>
 
-        <Collapse in={enabled} unmountOnExit>
+        <Collapse in={enabled && confirmOn} unmountOnExit>
           <SettingsSection
             id="forms-confirm"
             title="Confirmation to the visitor"

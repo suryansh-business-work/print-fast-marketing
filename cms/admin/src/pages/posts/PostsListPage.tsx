@@ -40,11 +40,13 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import { useNotify } from '../../components/Notify';
 import { api, errorMessage } from '../../api/client';
 import type { Paginated, Post, PostsMeta } from '../../types';
-import { formatDate, timeAgo } from '../../utils/format';
+import { useFeatures } from '../../features/FeaturesContext';
+import { formatDate, formatDateTime, postState, timeAgo } from '../../utils/format';
 import { useDebounced } from '../../utils/useDebounced';
 import ImportDialog from './ImportDialog';
 
 export default function PostsListPage() {
+  const stateOn = useFeatures().on('blog.schedule.status');
   const navigate = useNavigate();
   const notify = useNotify();
   const [search, setSearch] = useState('');
@@ -182,6 +184,7 @@ export default function PostsListPage() {
           <TextField select size="small" label="Status" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 160 }}>
             <MenuItem value="">All statuses</MenuItem>
             <MenuItem value="published">Published</MenuItem>
+            {stateOn && <MenuItem value="scheduled">Scheduled</MenuItem>}
             <MenuItem value="draft">Draft</MenuItem>
           </TextField>
           <TextField select size="small" label="Category" value={category} onChange={(e) => setCategory(e.target.value)} sx={{ minWidth: 200 }}>
@@ -255,7 +258,7 @@ export default function PostsListPage() {
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    <StatusChip status={p.status} />
+                    <StatusChip status={postState(p)} />
                   </TableCell>
                   <TableCell sx={{ maxWidth: 220 }}>
                     <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
@@ -265,7 +268,7 @@ export default function PostsListPage() {
                       {p.categories.length > 3 && <Chip size="small" label={`+${p.categories.length - 3}`} />}
                     </Box>
                   </TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{p.status === 'published' ? formatDate(p.publishedAt) : '—'}</TableCell>
+                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{p.status === 'published' ? (postState(p) === 'scheduled' ? `Goes live ${formatDateTime(p.publishedAt)}` : formatDate(p.publishedAt)) : '—'}</TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{timeAgo(p.updatedAt)}</TableCell>
                   <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
                     <Tooltip title="Edit">
@@ -273,14 +276,14 @@ export default function PostsListPage() {
                         <EditOutlinedIcon fontSize="small" />
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title={p.status === 'published' ? 'View live' : 'Only published posts are live'} describeChild>
+                    <Tooltip title={postState(p) === 'published' ? 'View live' : postState(p) === 'scheduled' ? 'Not live yet: scheduled' : 'Only published posts are live'} describeChild>
                       <span>
                         <IconButton
                           href={`/blog/${p.slug}/`}
                           target="_blank"
                           rel="noopener"
                           size="small"
-                          disabled={p.status !== 'published'}
+                          disabled={postState(p) !== 'published'}
                           aria-label={`View ${p.title} on the blog (opens in a new tab)`}
                         >
                           <OpenInNewIcon fontSize="small" />

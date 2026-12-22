@@ -7,6 +7,7 @@ import { plainText } from '../lib/sanitize.js';
 import { loadSmtp, sendMail } from '../lib/mailer.js';
 import { submissionEmail, submissionReceiptEmail } from '../lib/emails.js';
 import { loadFormSettings, submitterEmail } from '../lib/formSettings.js';
+import { featureOn } from '../lib/features.js';
 import { config } from '../config.js';
 import { isCustomServeOrigin } from '../lib/domains.js';
 
@@ -62,26 +63,27 @@ formsRouter.post('/:form', limiter, ah(async (req, res) => {
   // Settings → Form submissions decides who gets what; the two mails fail independently.
   try {
     const mail = await loadFormSettings();
-    if (!mail.enabled) return;
+    // Each part is a switch in Settings → Advanced (forms.notifications.*).
+    if (!mail.enabled || !featureOn('forms.notifications')) return;
     const visitor = submitterEmail(fields);
     const smtp = await loadSmtp();
 
     const jobs: Array<{ what: string; run: () => Promise<unknown> }> = [];
-    if (mail.recipients.length) {
+    if (mail.recipients.length && featureOn('forms.notifications.recipients')) {
       jobs.push({
         what: 'team notification',
         run: () =>
           sendMail(
             {
               to: mail.recipients,
-              replyTo: mail.replyToSubmitter ? visitor : undefined,
+              replyTo: mail.replyToSubmitter && featureOn('forms.notifications.replyTo') ? visitor : undefined,
               ...submissionEmail({ form, fields, pageUrl: submission.pageUrl, id: String(submission._id) }),
             },
             smtp,
           ),
       });
     }
-    if (mail.confirmSubmitter && visitor) {
+    if (mail.confirmSubmitter && visitor && featureOn('forms.notifications.visitorConfirm')) {
       jobs.push({
         what: 'visitor confirmation',
         run: () => sendMail({ to: visitor, ...submissionReceiptEmail({ subject: mail.confirmSubject, message: mail.confirmMessage }) }, smtp),

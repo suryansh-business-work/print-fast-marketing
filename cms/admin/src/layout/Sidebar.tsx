@@ -272,12 +272,17 @@ export default function Sidebar({ onNavigate, collapsed = false, onToggleCollaps
       >
         <ListItemIcon sx={nested ? { '& svg': { fontSize: 20 } } : undefined}>{item.icon}</ListItemIcon>
         {!collapsed && <ListItemText primary={item.label} slotProps={{ primary: { sx: { fontWeight: 600, fontSize: nested ? 14 : 14.5 } } }} />}
+        {!collapsed && item.badge && (
+          <Box component="span" sx={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', px: 0.9, py: 0.2, borderRadius: 1, bgcolor: alpha('#fff', 0.14), color: alpha('#fff', 0.92) }}>
+            {item.badge}
+          </Box>
+        )}
       </ListItemButton>
     );
     return (
       <Box component="li" key={item.to} sx={{ listStyle: 'none' }}>
         {collapsed ? (
-          <Tooltip title={item.label} placement="right">
+          <Tooltip title={item.badge ? `${item.label} (${item.badge.toLowerCase()})` : item.label} placement="right">
             {button}
           </Tooltip>
         ) : (

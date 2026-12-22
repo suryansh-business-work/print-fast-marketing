@@ -7,8 +7,8 @@ import { HttpError } from './http.js';
 // ---------------------------------------------------------------------------
 // Feature switches (Settings → Advanced). A tree: turning a parent off turns
 // off everything under it. Stored as { key: boolean } on the settings
-// document; a key that is not stored is on. Mirrored in the admin at
-// cms/admin/src/features/registry.ts — keep the two lists in step.
+// document; a key that is not stored is on (except defaultOff ones). The admin
+// reads this tree from GET /features/advanced.
 //
 // Changing switches needs the Advanced password (default Admin@12345), which
 // unlocks the section for UNLOCK_MINUTES with a signed, short-lived token.
@@ -18,6 +18,8 @@ export interface FeatureDef {
   key: string;
   label: string;
   description?: string;
+  /** Off until someone with the advanced password switches it on (for features that can do real damage). */
+  defaultOff?: boolean;
   children?: FeatureDef[];
 }
 
@@ -36,6 +38,25 @@ export const FEATURES: FeatureDef[] = [
       { key: 'blog.taxonomies', label: 'Categories & tags' },
       { key: 'blog.authors', label: 'Authors' },
       { key: 'blog.ai', label: 'Write with AI (OpenAI)' },
+      {
+        key: 'blog.schedule',
+        label: 'Schedule posts for later',
+        description: 'A post with a future publish date goes live by itself at that time.',
+        children: [
+          { key: 'blog.schedule.picker', label: 'Schedule button and publish date & time' },
+          { key: 'blog.schedule.status', label: '“Scheduled” status and filter in the posts list' },
+        ],
+      },
+      {
+        key: 'blog.settings',
+        label: 'Blog settings tab',
+        description: 'Settings → Blog.',
+        children: [
+          { key: 'blog.settings.switch', label: 'Blog on/off switch (hides /blog and its menu links)' },
+          { key: 'blog.settings.reading', label: 'Reading options (posts per page, related posts, reading time)' },
+          { key: 'blog.settings.rss', label: 'RSS feed options' },
+        ],
+      },
     ],
   },
   {
@@ -54,7 +75,64 @@ export const FEATURES: FeatureDef[] = [
     ],
   },
   { key: 'navigation', label: 'Navigation menus', description: 'Header and footer menus of the websites.' },
-  { key: 'forms', label: 'Form submissions' },
+  {
+    key: 'forms',
+    label: 'Form submissions',
+    children: [
+      {
+        key: 'forms.notifications',
+        label: 'Form emails (Settings → Form submissions)',
+        description: 'Off: no email is sent for new submissions at all. They are still saved.',
+        children: [
+          { key: 'forms.notifications.recipients', label: 'Team notification to a list of recipients' },
+          { key: 'forms.notifications.replyTo', label: 'Replies go to the visitor' },
+          { key: 'forms.notifications.visitorConfirm', label: 'Confirmation email to the visitor' },
+          { key: 'forms.notifications.test', label: 'Send a test notification' },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'dashboard',
+    label: 'Dashboard',
+    description: 'The home screen of the admin.',
+    children: [
+      { key: 'dashboard.stats', label: 'Count tiles (pages, posts, submissions)' },
+      { key: 'dashboard.insights', label: 'Insights (short written findings)' },
+      {
+        key: 'dashboard.charts',
+        label: 'Charts',
+        children: [
+          { key: 'dashboard.charts.trend', label: 'Submissions over time' },
+          { key: 'dashboard.charts.forms', label: 'Submissions by form' },
+          { key: 'dashboard.charts.weekday', label: 'Busiest days of the week' },
+          { key: 'dashboard.charts.pages', label: 'Pages that bring enquiries' },
+          { key: 'dashboard.charts.inbox', label: 'Inbox status' },
+          { key: 'dashboard.charts.content', label: 'Content published per month and content status' },
+        ],
+      },
+      { key: 'dashboard.calendar', label: 'Activity calendar' },
+      { key: 'dashboard.recent', label: 'Recent submissions and recent posts' },
+    ],
+  },
+  {
+    key: 'header',
+    label: 'Top bar',
+    children: [
+      {
+        key: 'header.clock',
+        label: 'Live date and time in the top bar',
+        children: [{ key: 'header.clock.calendar', label: 'Calendar pop-up' }],
+      },
+    ],
+  },
+  {
+    key: 'preferences',
+    label: 'Site preferences options',
+    description: 'Individual options inside Settings → Site preferences.',
+    children: [{ key: 'preferences.timezone', label: 'Time zone picker (and the time zone used for dates)' }],
+  },
+  { key: 'social', label: 'Social (coming soon)', description: 'The Social entry in the sidebar and its preview page.' },
   { key: 'media', label: 'Media library' },
   {
     key: 'seo',
@@ -66,11 +144,38 @@ export const FEATURES: FeatureDef[] = [
     ],
   },
   { key: 'tracking', label: 'Tracking & pixels' },
-  { key: 'domains', label: 'Domains & DNS', description: 'Domains, A records and DNS checks.' },
+  {
+    key: 'domains',
+    label: 'Domains & DNS',
+    description: 'Domains, A records and DNS checks.',
+    children: [
+      {
+        key: 'domains.ssl',
+        label: 'SSL certificates tab',
+        children: [
+          { key: 'domains.ssl.expiry', label: 'Expiry overview' },
+          { key: 'domains.ssl.renew', label: '“Renew now” buttons' },
+          { key: 'domains.ssl.schedule', label: 'Renewal schedule and “Check now”' },
+        ],
+      },
+    ],
+  },
   { key: 'redirects', label: 'Redirects' },
   { key: 'openai', label: 'OpenAI', description: 'The OpenAI key and every AI writing button.' },
   { key: 'mcp', label: 'AI connections (MCP)', description: 'Claude, ChatGPT and other apps connected over MCP.' },
-  { key: 'server', label: 'Server stats' },
+  {
+    key: 'server',
+    label: 'Server stats',
+    children: [
+      {
+        key: 'server.terminal',
+        label: 'Terminal',
+        description: 'A command line inside the CMS container, in the Server tab. Off until you switch it on here. Owners only, and each session needs the advanced password.',
+        defaultOff: true,
+        children: [{ key: 'server.terminal.suggestions', label: 'Suggested commands' }],
+      },
+    ],
+  },
 ];
 
 const flatten = (defs: FeatureDef[], out: string[] = []) => {
@@ -81,6 +186,15 @@ const flatten = (defs: FeatureDef[], out: string[] = []) => {
   return out;
 };
 export const FEATURE_KEYS = flatten(FEATURES);
+const flattenDefs = (defs: FeatureDef[], out: FeatureDef[] = []) => {
+  for (const d of defs) {
+    out.push(d);
+    if (d.children) flattenDefs(d.children, out);
+  }
+  return out;
+};
+/** Keys that are off until they are stored as true. */
+export const DEFAULT_OFF = new Set(flattenDefs(FEATURES).filter((d) => d.defaultOff).map((d) => d.key));
 
 export type FeatureFlags = Record<string, boolean>;
 
@@ -92,7 +206,8 @@ export function resolveFeatures(stored: unknown): FeatureFlags {
     const parts = key.split('.');
     let on = true;
     for (let i = 1; i <= parts.length && on; i++) {
-      if (raw[parts.slice(0, i).join('.')] === false) on = false;
+      const prefix = parts.slice(0, i).join('.');
+      if (raw[prefix] === false || (DEFAULT_OFF.has(prefix) && raw[prefix] !== true)) on = false;
     }
     out[key] = on;
   }

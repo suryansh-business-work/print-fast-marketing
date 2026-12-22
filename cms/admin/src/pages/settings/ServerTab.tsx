@@ -9,6 +9,9 @@ import DeveloperBoardOutlinedIcon from '@mui/icons-material/DeveloperBoardOutlin
 import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import TerminalOutlinedIcon from '@mui/icons-material/TerminalOutlined';
 import { api, errorMessage } from '../../api/client';
+import { useAuth } from '../../auth/AuthContext';
+import { useFeatures } from '../../features/FeaturesContext';
+import TerminalDrawer from './TerminalDrawer';
 import type { ServerStats } from '../../types';
 import { formatBytes, formatNumber, humanizeDuration } from '../../utils/format';
 import { brand } from '../../theme';
@@ -73,6 +76,9 @@ function KV({ k, v }: { k: string; v: React.ReactNode }) {
 }
 
 export default function ServerTab() {
+  const { user } = useAuth();
+  const canTerminal = useFeatures().on('server.terminal') && user?.role === 'owner';
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const [stats, setStats] = useState<ServerStats | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -109,6 +115,11 @@ export default function ServerTab() {
         <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
           {updatedAt ? `Updated ${updatedAt.toLocaleTimeString()} · refreshes every 15 seconds` : 'Loading server statistics…'}
         </Typography>
+        {canTerminal && (
+          <Button variant="contained" color="secondary" onClick={() => setTerminalOpen(true)} startIcon={<TerminalOutlinedIcon />}>
+            Open terminal
+          </Button>
+        )}
         <Button variant="outlined" color="secondary" onClick={() => void load()} disabled={loading} startIcon={loading ? <CircularProgress size={16} color="inherit" /> : <RefreshIcon />}>
           Refresh
         </Button>
@@ -198,6 +209,7 @@ export default function ServerTab() {
           </Grid>
         </Grid>
       )}
+      {canTerminal && <TerminalDrawer open={terminalOpen} onClose={() => setTerminalOpen(false)} />}
     </>
   );
 }

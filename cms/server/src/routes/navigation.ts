@@ -5,6 +5,7 @@ import { requireAuth, requirePermission } from '../middleware/auth.js';
 import { SITES, type SiteKey } from '../lib/pageSchema.js';
 import { importLiveMenus, loadNavigation, navigationNow, previewMenus, saveSiteNavigation, siteMenusSchema, type NavMenu } from '../lib/navigation.js';
 import { seoStateNow } from '../lib/seo.js';
+import { blogEnabled } from '../lib/preferences.js';
 
 /** Header / footer menus. Mounted at /api/cms/navigation behind requireFeature('navigation'). */
 export const navigationRouter = Router();
@@ -16,7 +17,8 @@ const siteParam = (v: unknown): SiteKey => {
   return s as SiteKey;
 };
 
-const status = () => ({ seoEnabled: seoStateNow()?.seo.enabled ?? false });
+/** blogEnabled: false = links to /blog are hidden on the websites (Settings → Blog). */
+const status = () => ({ seoEnabled: seoStateNow()?.seo.enabled ?? false, blogEnabled: blogEnabled() });
 
 navigationRouter.get('/', ah(async (_req, res) => {
   res.json({ navigation: await loadNavigation(), ...status() });

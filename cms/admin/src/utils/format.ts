@@ -7,6 +7,12 @@ export function formatBytes(bytes: number | null | undefined, decimals = 1): str
   return `${value.toFixed(i === 0 ? 0 : decimals)} ${units[i]}`;
 }
 
+/** A post is live only once its publish date has passed: a future date on a published post means "scheduled". */
+export function postState(p: { status: string; publishedAt: string | null }): 'draft' | 'scheduled' | 'published' {
+  if (p.status !== 'published') return 'draft';
+  return p.publishedAt && new Date(p.publishedAt).getTime() > Date.now() ? 'scheduled' : 'published';
+}
+
 export function formatNumber(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return '—';
   return new Intl.NumberFormat().format(n);
@@ -21,9 +27,21 @@ export interface DisplayPreferences {
 }
 let display: DisplayPreferences = { dateFormat: 'medium' };
 
+const displayListeners = new Set<() => void>();
+
 export function setDisplayPreferences(p: Partial<DisplayPreferences>) {
   display = { ...display, ...p, language: p.language || undefined, timeZone: p.timeZone || undefined };
+  displayListeners.forEach((l) => l());
 }
+
+/** For useSyncExternalStore: components that show the live clock re-render when the site time zone changes. */
+export function subscribeDisplayPreferences(listener: () => void) {
+  displayListeners.add(listener);
+  return () => {
+    displayListeners.delete(listener);
+  };
+}
+export const getDisplayPreferences = () => display;
 
 /** Loaded once at start-up (no sign-in needed) and again after Site preferences are saved. */
 export function loadDisplayPreferences() {

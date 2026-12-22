@@ -163,11 +163,43 @@ export interface Paginated<T> {
   limit: number;
 }
 
+export interface DashboardInsight {
+  id: string;
+  tone: 'critical' | 'warning' | 'info' | 'good';
+  title: string;
+  detail: string;
+  href?: string;
+  hrefLabel?: string;
+}
+
 export interface DashboardData {
-  posts: { published: number; draft: number; total: number };
-  submissions: { total: number; unread: number; last7Days: number };
+  range: { days: number; from: string; to: string; timeZone: string };
+  blogEnabled: boolean;
+  posts: { published: number; draft: number; scheduled: number; total: number };
+  submissions: { total: number; unread: number; last7Days: number; inRange: number; previous: number };
+  pages: { published: number; draft: number; bySite: Record<'main' | 'shop', { published: number; draft: number }> } | null;
+  charts: {
+    submissionsByDay: Array<{ date: string; count: number }> | null;
+    submissionsByForm: Array<{ form: string; count: number }> | null;
+    submissionsByWeekday: Array<{ name: string; count: number }> | null;
+    topPages: Array<{ path: string; count: number }> | null;
+    submissionStatus: { new: number; read: number; archived: number } | null;
+    publishedByMonth: Array<{ month: string; posts: number; pages: number }> | null;
+  };
+  insights: DashboardInsight[];
+  features: Record<'stats' | 'insights' | 'trend' | 'forms' | 'weekday' | 'pages' | 'inbox' | 'content' | 'recent', boolean>;
   recentSubmissions: Submission[];
   recentPosts: Post[];
+}
+
+export interface ActivityEvent {
+  id: string;
+  at: string;
+  day: string;
+  kind: 'submission' | 'post-published' | 'post-scheduled' | 'page-published' | 'edit' | 'media';
+  title: string;
+  detail: string;
+  href?: string;
 }
 
 // ---------------------------------------------------------------------------

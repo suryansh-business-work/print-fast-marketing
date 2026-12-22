@@ -16,6 +16,7 @@ import { getSettingsDoc } from '../models/Setting.js';
 import { fetchOriginal, parseHtml } from './siteShell.js';
 import { escapeHtml } from './text.js';
 import { SITES, type SiteKey } from './pageSchema.js';
+import { blogEnabled } from './preferences.js';
 
 export interface NavItem {
   id: string;
@@ -304,6 +305,40 @@ const pathOf = (href: string, site: SiteKey) => {
   }
 };
 
+/** A link to the blog (/blog, /blog/…), on this site or on print-fast.com. */
+export function isBlogHref(href: string, site: SiteKey): boolean {
+  try {
+    const u = new URL(href, `${config.siteOrigins[site]}/`);
+    const origin = u.origin;
+    if (origin !== new URL(config.siteOrigins.main).origin && origin !== new URL(config.siteOrigins[site]).origin) return false;
+    return /^\/blog(\/|$)/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** Menu items without links to the blog (a dropdown left with nothing to show goes too). */
+function withoutBlog(items: NavItem[], site: SiteKey): NavItem[] {
+  return items
+    .map((i) => ({ ...i, children: withoutBlog(i.children, site) }))
+    .filter((i) => (i.href ? !isBlogHref(i.href, site) : i.children.length > 0));
+}
+
+/** Blog switched off: remove its links from every <nav> the CMS does not manage. */
+function stripBlogLinks(root: HTMLElement, site: SiteKey): boolean {
+  let changed = false;
+  for (const nav of root.querySelectorAll('nav')) {
+    for (const a of nav.querySelectorAll('a')) {
+      if (!isBlogHref(a.getAttribute('href') ?? '', site)) continue;
+      const li = a.parentNode as HTMLElement | null;
+      if (li && tagOf(li) === 'li' && elementKids(li).length === 1) li.remove();
+      else a.remove();
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 const cloneEl = (el: HTMLElement) => parseHtml(el.toString()).querySelector('*') as HTMLElement;
 
 function fillLink(a: HTMLElement, item: NavItem, opts: { activeClass?: string; inactiveClass?: string; active?: boolean }) {
@@ -374,7 +409,7 @@ function rewriteNav(nav: HTMLElement, menu: NavMenu, site: SiteKey, currentPath:
 
   const here = currentPath.replace(/\/+$/, '') || '/';
   const html: string[] = [];
-  for (const item of menu.items) {
+  for (const item of blogEnabled() ? menu.items : withoutBlog(menu.items, site)) {
     if (item.children.length && dropTemplate && menu.supportsChildren) {
       const drop = cloneEl(dropTemplate);
       const toggle = drop.querySelector('button, summary');
@@ -413,7 +448,8 @@ function rewriteNav(nav: HTMLElement, menu: NavMenu, site: SiteKey, currentPath:
 /** Rewrite the switched-on menus of `site` in a full HTML document. */
 export function applyNavigation(html: string, site: SiteKey, currentPath: string): string {
   const menus = current[site]?.menus.filter((m) => m.enabled && m.items.length) ?? [];
-  if (!menus.length || !html.includes('aria-label=')) return html;
+  const blogOff = !blogEnabled();
+  if ((!menus.length && !blogOff) || !html.includes('<nav')) return html;
   try {
     const root = parseHtml(html);
     let touched = false;
@@ -425,6 +461,7 @@ export function applyNavigation(html: string, site: SiteKey, currentPath: string
         }
       }
     }
+    if (blogOff && stripBlogLinks(root, site)) touched = true;
     if (!touched) return html;
     const out = root.toString();
     return /^\s*<!doctype/i.test(out) ? out : `<!DOCTYPE html>\n${out}`;

@@ -24,6 +24,7 @@ import { useAuth } from '../auth/AuthContext';
 import { brand, SIDEBAR_WIDTH } from '../theme';
 import { isGroup, NAV_ITEMS } from './navItems';
 import { SiteSwitcher } from '../features/SiteContext';
+import HeaderClock from './HeaderClock';
 import Sidebar, { SIDEBAR_COLLAPSED_KEY, SIDEBAR_COLLAPSED_WIDTH } from './Sidebar';
 
 const visuallyHidden = { border: 0, clip: 'rect(0 0 0 0)', height: '1px', margin: '-1px', overflow: 'hidden', padding: 0, position: 'absolute', whiteSpace: 'nowrap', width: '1px' } as const;
@@ -87,6 +88,7 @@ export default function AdminLayout() {
             <Typography variant="h6" sx={{ flex: 1, ml: 1 }} noWrap>
               {current?.label ?? 'PrintFast CMS'}
             </Typography>
+            <HeaderClock />
             <Button
                 onClick={(e) => setMenuAnchor(e.currentTarget)}
                 aria-haspopup="menu"
