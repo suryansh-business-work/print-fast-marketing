@@ -245,7 +245,9 @@ export function maintenanceMiddleware(skip: (req: Request) => boolean, siteName:
     if (last.includes('.') || req.path.startsWith('/blog/_astro/')) return next();
     const lower = req.path.toLowerCase();
     if (m.allowPaths.some((a) => (a.endsWith('*') ? lower.startsWith(a.slice(0, -1).toLowerCase()) : lower.replace(/\/+$/, '') === a.toLowerCase().replace(/\/+$/, '')))) return next();
-    isAdminVisitor(req)
+    // ?pf-maintenance-preview: show the page a visitor gets, even to a signed-in admin.
+    const preview = req.query['pf-maintenance-preview'] !== undefined;
+    (preview ? Promise.resolve(false) : isAdminVisitor(req))
       .then((admin) => {
         if (admin) {
           res.set('X-PF-Maintenance', 'bypassed (signed-in admin)');

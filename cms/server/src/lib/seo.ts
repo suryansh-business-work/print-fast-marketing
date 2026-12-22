@@ -383,7 +383,7 @@ document.querySelectorAll('template[data-pf-snippet]').forEach(function(t){var k
 run(cats());window.addEventListener('pf-cookie-change',function(e){run(e.detail||cats())});window.addEventListener('storage',function(e){if(e.key===K)run(cats())});
 window.addEventListener('pf-campaign-lead',function(){var p=cats();if(p.analytics&&s.ga)window.gtag('event','generate_lead');if(p.marketing&&s.meta)window.fbq('track','Lead');if(p.marketing&&s.oai)window.oaiq('measure','lead_created',{type:'customer_action'})})})();`;
 
-function injectTracking(root: HTMLElement, head: HTMLElement, t: TrackingSettings, pageHasCampaignTags: boolean) {
+function trackingConfig(t: TrackingSettings, pageHasCampaignTags: boolean) {
   const cfg: Record<string, string> = {};
   // Landing pages load GA4 and the OpenAI pixel themselves (CampaignMeasurement.astro).
   if (t.ga4Id && !pageHasCampaignTags) cfg.ga4 = t.ga4Id;
@@ -392,7 +392,51 @@ function injectTracking(root: HTMLElement, head: HTMLElement, t: TrackingSetting
   if (t.googleAdsId) cfg.ads = t.googleAdsId;
   if (t.metaPixelId) cfg.meta = t.metaPixelId;
   if (t.linkedinPartnerId) cfg.li = t.linkedinPartnerId;
-  const snippets = t.snippets.filter((s) => s.enabled && s.html.trim());
+  return { cfg, snippets: t.snippets.filter((s) => s.enabled && s.html.trim()) };
+}
+
+/**
+ * Tracking alone (no other SEO changes): for pages served while Settings → SEO & GEO is off.
+ * Tracking is its own setting and applies to every page either way.
+ */
+export function applyTracking(html: string): string {
+  const st = state;
+  if (!st || html.includes('id="pf-tags"')) return html;
+  const root = parseHtml(html);
+  const head = root.querySelector('head');
+  if (!head) return html;
+  injectTracking(root, head, st.tracking, html.includes('oaiq.min.js'));
+  const out = root.toString();
+  return /^\s*<!doctype/i.test(out) ? out : `<!DOCTYPE html>\n${out}`;
+}
+
+/**
+ * The same tags and snippets as one script, loaded by the shared site Header and Footer
+ * (packages/common/src/components/TrackingTags.astro), so every page of every site gets them,
+ * including pages Nginx serves straight from the static site. It does nothing on a page
+ * the CMS already injected tracking into (#pf-tags), and runs once per page.
+ */
+export function trackingScript(): string {
+  const st = state;
+  if (!st) return '/* tracking not loaded yet */';
+  const camp = trackingConfig(st.tracking, true);
+  const all = trackingConfig(st.tracking, false);
+  if (!Object.keys(all.cfg).length && !all.snippets.length) return '/* no tracking configured */';
+  const data = {
+    cfg: all.cfg,
+    campCfg: camp.cfg,
+    snippets: all.snippets.map((s) => ({ name: s.name, category: s.category, placement: s.placement, html: s.html })),
+  };
+  return `(function(){if(window.__pfTracking||document.getElementById('pf-tags'))return;window.__pfTracking=1;
+var d=${ldJson(data)};
+var camp=!!(window.__pfCampaignTags||document.querySelector('script[src*="oaiq.min.js"]'));
+var j=document.createElement('script');j.id='pf-tags';j.type='application/json';j.textContent=JSON.stringify(camp?d.campCfg:d.cfg);document.head.appendChild(j);
+d.snippets.forEach(function(s){var t=document.createElement('template');t.setAttribute('data-pf-snippet','');t.setAttribute('data-category',s.category);t.setAttribute('data-placement',s.placement);t.setAttribute('data-name',s.name);t.innerHTML=s.html;(s.placement==='head'?document.head:document.body).appendChild(t)});
+${LOADER}})();`;
+}
+
+function injectTracking(root: HTMLElement, head: HTMLElement, t: TrackingSettings, pageHasCampaignTags: boolean) {
+  const { cfg, snippets } = trackingConfig(t, pageHasCampaignTags);
   if (!Object.keys(cfg).length && !snippets.length) return;
   head.insertAdjacentHTML(
     'beforeend',

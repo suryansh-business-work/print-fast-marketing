@@ -231,8 +231,29 @@ export default function PreferencesTab() {
 
         <SettingsSection id="pref-maintenance" title="Maintenance mode" description="Show visitors a “back soon” page (HTTP 503, which tells search engines to come back later) on every page of print-fast.com, the shop and the blog.">
           <Stack spacing={2}>
-            <SwitchRow control={control} name="maintenance.enabled" title="Maintenance mode is on" description="Signed-in admins still see the site, so you can check your work." />
-            {maintenance && <Alert severity="warning">Visitors currently see the maintenance page instead of the website once you save.</Alert>}
+            <SwitchRow
+              control={control}
+              name="maintenance.enabled"
+              title="Maintenance mode is on"
+              description="You are signed in, so you still see the normal site in this browser. Visitors see the maintenance page."
+            />
+            {maintenance && (
+              <Alert
+                severity="warning"
+                action={
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                    <Button color="inherit" size="small" href="https://print-fast.com/?pf-maintenance-preview=1" target="_blank" rel="noopener">
+                      Website
+                    </Button>
+                    <Button color="inherit" size="small" href="https://shop.print-fast.com/?pf-maintenance-preview=1" target="_blank" rel="noopener">
+                      Shop
+                    </Button>
+                  </Stack>
+                }
+              >
+                Visitors see the maintenance page instead of the website once you save. To check it, see what visitors see (after saving):
+              </Alert>
+            )}
             <Grid container spacing={2}>
               <Grid size={{ xs: 12, sm: 8 }}>
                 <FormTextField control={control} name="maintenance.title" label="Heading" counter={120} />

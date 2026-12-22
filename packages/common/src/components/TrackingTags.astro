@@ -1,0 +1,12 @@
+---
+// Site-wide tracking from the CMS (Settings → Tracking & pixels): GA4, Tag Manager, Google Ads,
+// Meta, OpenAI, LinkedIn and every custom snippet, each gated on cookie consent.
+// Rendered by the shared Header and Footer (and LandingLayout), so every page of both sites
+// loads it. The script runs once per page and does nothing where the CMS has already
+// injected tracking into the HTML, so including it more than once is safe.
+import { SITE_URLS } from '@config/sites';
+
+const src = `${SITE_URLS.main}/api/cms/public/tracking.js`;
+---
+
+<script is:inline defer src={src} data-pf-tracking></script>

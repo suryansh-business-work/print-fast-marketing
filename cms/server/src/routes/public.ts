@@ -5,9 +5,17 @@ import { Taxonomy } from '../models/Taxonomy.js';
 import { Author, authorCard } from '../models/Author.js';
 import { ah, escapeRegex, HttpError, pageParams, str } from '../lib/http.js';
 import { slugify } from '../lib/text.js';
+import { trackingScript } from '../lib/seo.js';
 
 // Read-only API for the server-rendered blog. Published + already-due posts only.
 export const publicRouter = Router();
+
+// Settings → Tracking & pixels as one consent-gated script, loaded by the shared Header and
+// Footer of both sites so every page gets the tags and custom snippets (lib/seo.ts trackingScript).
+publicRouter.get('/tracking.js', (_req, res) => {
+  res.set('Cache-Control', 'public, max-age=60');
+  res.type('application/javascript').send(trackingScript());
+});
 
 const live = () => ({ status: 'published', publishedAt: { $lte: new Date() } });
 

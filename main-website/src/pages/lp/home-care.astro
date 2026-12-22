@@ -2,6 +2,7 @@
 import "@styles/global.css";
 import "../../styles/home-care.css";
 import CookieConsent from "@components/CookieConsent.astro";
+import TrackingTags from "@components/TrackingTags.astro";
 import CampaignMeasurement from "@components/CampaignMeasurement.astro";
 import SEO from "@components/SEO.astro";
 import { SITE } from "@data/site";
@@ -632,6 +633,7 @@ const PATTERNS = HOME_CARE_PATTERNS;
       </div>
     </footer>
     <CookieConsent />
+    <TrackingTags />
     <script src="../../scripts/home-care.ts"></script>
   </body>
 </html>

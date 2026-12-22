@@ -1,6 +1,7 @@
 ---
 import { NAV_LINKS, SITE } from '@data/site';
 import { mainHref } from '@config/sites';
+import TrackingTags from './TrackingTags.astro';
 
 const headerEmail = 'info@print-fast.com';
 const currentPath = Astro.url.pathname.replace(/\/$/, '') || '/';
@@ -11,6 +12,8 @@ function isActive(href: string) {
   return currentPath === clean || currentPath.startsWith(clean + '/');
 }
 ---
+
+<TrackingTags />
 
 <header class="sticky top-0 z-50 border-b border-ink-100/70 bg-white/85 backdrop-blur supports-[backdrop-filter]:bg-white/70 dark:border-ink-800/60 dark:bg-ink-950/80 dark:supports-[backdrop-filter]:bg-ink-950/60">
   <!-- Top utility strip: phone | email | theme toggle -->

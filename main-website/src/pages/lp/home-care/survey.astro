@@ -7,6 +7,7 @@ import "@styles/global.css";
 import "../../../styles/home-care.css";
 import "../../../styles/home-care-survey.css";
 import CookieConsent from "@components/CookieConsent.astro";
+import TrackingTags from "@components/TrackingTags.astro";
 import CampaignMeasurement from "@components/CampaignMeasurement.astro";
 import SEO from "@components/SEO.astro";
 import { SITE } from "@data/site";
@@ -365,6 +366,7 @@ const burst = Array.from({ length: 24 }, (_, i) => ({
       </p>
     </footer>
     <CookieConsent />
+    <TrackingTags />
     <script src="../../../scripts/home-care-survey.ts"></script>
   </body>
 </html>

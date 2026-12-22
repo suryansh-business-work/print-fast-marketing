@@ -1,9 +1,12 @@
 ---
 import { SITE, FOOTER_SERVICES } from '@data/site';
 import { mainHref } from '@config/sites';
+import TrackingTags from './TrackingTags.astro';
 import NewsletterForm from './NewsletterForm.tsx';
 const year = new Date().getFullYear();
 ---
+
+<TrackingTags />
 
 <footer class="relative mt-24 bg-ink-900 text-ink-100 overflow-hidden">
   <!-- Decorative -->

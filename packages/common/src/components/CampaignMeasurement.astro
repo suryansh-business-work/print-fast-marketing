@@ -3,6 +3,7 @@ const gaId = import.meta.env.PUBLIC_GA4_MEASUREMENT_ID || '';
 ---
 <script define:vars={{ gaId }}>
 (() => {
+  window.__pfCampaignTags = true; // site-wide tracking (TrackingTags.astro) then skips GA4 and the OpenAI pixel
   const consentKey = 'pf-cookie-consent-v1';
   const campaignKey = 'pf-campaign-session';
   const fields = {

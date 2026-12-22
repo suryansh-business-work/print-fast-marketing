@@ -25,7 +25,7 @@ import { seoRouter } from './routes/seo.js';
 import { featuresRouter, loadFeatures } from './routes/features.js';
 import { aiRouter } from './routes/ai.js';
 import { featureOn, requireFeature } from './lib/features.js';
-import { applySeo, llmsTxt, pagesSitemap, robotsTxt, seoStateNow, startSeoState } from './lib/seo.js';
+import { applySeo, applyTracking, llmsTxt, pagesSitemap, robotsTxt, seoStateNow, startSeoState } from './lib/seo.js';
 import { fetchOriginal } from './lib/siteShell.js';
 import { connectionsRouter, MCP_PATH, mcpUrl } from './routes/connections.js';
 import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
@@ -292,7 +292,7 @@ const seoOn = () => seoStateNow()?.seo.enabled ?? false;
 
 // Blog pages (cms/blog/src/middleware.ts) run through the same SEO pass, in-process.
 (globalThis as Record<string, unknown>).__pfSeoTransform = (html: string, ctx: { path: string; fields: Record<string, unknown> | null }) =>
-  applyNavigation(seoOn() ? applySeo(html, { site: 'main', path: ctx.path, fields: ctx.fields as never, templateTitle: false }) : html, 'main', ctx.path);
+  applyNavigation(seoOn() ? applySeo(html, { site: 'main', path: ctx.path, fields: ctx.fields as never, templateTitle: false }) : applyTracking(html), 'main', ctx.path);
 
 function mountSeoFiles() {
   // Custom robots.txt and the CMS sitemap (Settings → robots.txt & sitemap) come first.
@@ -337,7 +337,7 @@ function mountPages(handler: AstroHandler) {
       if (!html) {
         const original = await fetchOriginal(site, path, false, 60_000);
         if (!original) return next();
-        html = applyNavigation(seoOn() ? applySeo(original, { site, path }) : original, site, path);
+        html = applyNavigation(seoOn() ? applySeo(original, { site, path }) : applyTracking(original), site, path);
         setRendered(key, html);
       }
       return sendPage(res, html, false);
