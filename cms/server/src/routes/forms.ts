@@ -2,11 +2,11 @@ import { Router } from 'express';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import { Submission } from '../models/Submission.js';
-import { getSettingsDoc } from '../models/Setting.js';
 import { ah, HttpError } from '../lib/http.js';
 import { plainText } from '../lib/sanitize.js';
-import { sendMail } from '../lib/mailer.js';
-import { submissionEmail } from '../lib/emails.js';
+import { loadSmtp, sendMail } from '../lib/mailer.js';
+import { submissionEmail, submissionReceiptEmail } from '../lib/emails.js';
+import { loadFormSettings, submitterEmail } from '../lib/formSettings.js';
 import { config } from '../config.js';
 import { isCustomServeOrigin } from '../lib/domains.js';
 
@@ -58,18 +58,40 @@ formsRouter.post('/:form', limiter, ah(async (req, res) => {
   });
   res.status(204).end();
 
-  // Notify after responding — a slow or broken SMTP server must never hold up a visitor.
+  // E-mail after responding — a slow or broken SMTP server must never hold up a visitor.
+  // Settings → Form submissions decides who gets what; the two mails fail independently.
   try {
-    const settings = await getSettingsDoc();
-    if (settings.general?.notifyOnSubmission && settings.general.adminEmail) {
-      const replyTo = Object.entries(fields).find(([k, v]) => /e-?mail/i.test(k) && /@/.test(v))?.[1];
-      await sendMail({
-        to: settings.general.adminEmail,
-        replyTo,
-        ...submissionEmail({ form, fields, pageUrl: submission.pageUrl, id: String(submission._id) }),
+    const mail = await loadFormSettings();
+    if (!mail.enabled) return;
+    const visitor = submitterEmail(fields);
+    const smtp = await loadSmtp();
+
+    const jobs: Array<{ what: string; run: () => Promise<unknown> }> = [];
+    if (mail.recipients.length) {
+      jobs.push({
+        what: 'team notification',
+        run: () =>
+          sendMail(
+            {
+              to: mail.recipients,
+              replyTo: mail.replyToSubmitter ? visitor : undefined,
+              ...submissionEmail({ form, fields, pageUrl: submission.pageUrl, id: String(submission._id) }),
+            },
+            smtp,
+          ),
       });
     }
+    if (mail.confirmSubmitter && visitor) {
+      jobs.push({
+        what: 'visitor confirmation',
+        run: () => sendMail({ to: visitor, ...submissionReceiptEmail({ subject: mail.confirmSubject, message: mail.confirmMessage }) }, smtp),
+      });
+    }
+    const results = await Promise.allSettled(jobs.map((j) => j.run()));
+    results.forEach((r, i) => {
+      if (r.status === 'rejected') console.error(`[cms] submission ${jobs[i].what} failed:`, (r.reason as Error).message);
+    });
   } catch (err) {
-    console.error('[cms] submission notification failed:', (err as Error).message);
+    console.error('[cms] submission e-mail failed:', (err as Error).message);
   }
 }));

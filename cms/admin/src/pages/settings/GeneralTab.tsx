@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useForm, Controller } from 'react-hook-form';
+import { Link as RouterLink } from 'react-router-dom';
+import { useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
-import { Alert, Box, Button, Card, CardContent, CircularProgress, FormControlLabel, Stack, Switch, Typography } from '@mui/material';
+import { Alert, Box, Button, Card, CardContent, CircularProgress, Link, Stack, Typography } from '@mui/material';
 import FormTextField from '../../components/FormTextField';
 import LoadingScreen from '../../components/LoadingScreen';
 import { useNotify } from '../../components/Notify';
@@ -15,7 +16,6 @@ type Values = Settings['general'];
 const schema: yup.ObjectSchema<Values> = yup.object({
   siteName: yup.string().trim().required('Site name is required').max(100, 'Keep it under 100 characters'),
   adminEmail: yup.string().trim().required('Admin email is required').email('Enter a valid email address'),
-  notifyOnSubmission: yup.boolean().defined(),
 });
 
 export default function GeneralTab() {
@@ -25,7 +25,7 @@ export default function GeneralTab() {
   const { control, handleSubmit, reset, setError: setFieldError, formState } = useForm<Values>({
     ...FORM_MODES,
     resolver: yupResolver(schema),
-    defaultValues: { siteName: '', adminEmail: '', notifyOnSubmission: true },
+    defaultValues: { siteName: '', adminEmail: '' },
   });
 
   useEffect(() => {
@@ -43,7 +43,7 @@ export default function GeneralTab() {
       reset(settings.general);
       notify('General settings saved');
     } catch (err) {
-      if (!applyServerErrors(err, setFieldError, ['siteName', 'adminEmail', 'notifyOnSubmission'])) setError(errorMessage(err));
+      if (!applyServerErrors(err, setFieldError, ['siteName', 'adminEmail'])) setError(errorMessage(err));
     }
   };
 
@@ -62,24 +62,15 @@ export default function GeneralTab() {
               name="adminEmail"
               label="Admin email"
               type="email"
-              helperText="Login credentials and form notifications are sent here."
-            />
-            <Controller
-              control={control}
-              name="notifyOnSubmission"
-              render={({ field }) => (
-                <FormControlLabel
-                  control={<Switch checked={!!field.value} onChange={(e) => field.onChange(e.target.checked)} />}
-                  label={
-                    <Box>
-                      <Typography sx={{ fontWeight: 600 }}>Email me on new form submissions</Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        Sends a copy of each enquiry to the admin email (needs working SMTP).
-                      </Typography>
-                    </Box>
-                  }
-                />
-              )}
+              helperText={
+                <>
+                  Sign-in credentials and password links are sent here. Who gets form emails is set under{' '}
+                  <Link component={RouterLink} to="/settings/forms">
+                    Form submissions
+                  </Link>
+                  .
+                </>
+              }
             />
             <Box>
               <Button

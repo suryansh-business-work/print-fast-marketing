@@ -92,8 +92,7 @@ interface MediaFile {
 interface Settings {
   general: {
     siteName: string;
-    adminEmail: string;               // where "send credentials" and notifications go
-    notifyOnSubmission: boolean;
+    adminEmail: string;               // where "send credentials" and password links go
   };
   smtp: {
     host: string;
@@ -104,6 +103,16 @@ interface Settings {
     fromName: string;
     fromEmail: string;
   };
+}
+
+// Settings → Form submissions (GET/PUT /settings/forms)
+interface FormMailSettings {
+  enabled: boolean;                   // master switch: false = no form e-mail at all (submissions are still saved)
+  recipients: string[];               // team addresses that get every submission; max 10, lower-cased, de-duplicated
+  replyToSubmitter: boolean;          // Reply-To of the team e-mail = the visitor's address
+  confirmSubmitter: boolean;          // also send a thank-you to the visitor's address
+  confirmSubject: string;             // required when confirmSubmitter, max 150
+  confirmMessage: string;             // required when confirmSubmitter, max 1000; the visitor's answers are never echoed
 }
 
 interface ServerStats {
@@ -275,6 +284,9 @@ No auth. Called by the marketing and shop sites alongside their Zoho submission.
 Body: JSON `{ fields: Record<string,string>, pageUrl?: string, referrer?: string }`
 (or `application/x-www-form-urlencoded`). Returns `204`. Rate limited, CORS-enabled
 for the PrintFast origins, honeypot field `_hp` must be empty.
+After responding, the server e-mails per Settings → Form submissions: a copy to `recipients` and,
+if `confirmSubmitter`, a thank-you to the first field whose name contains "email" and holds a valid address.
+Until that setting is first saved it falls back to the old behaviour (General admin e-mail).
 
 ## Settings — `/api/cms/settings` (permission `settings`)
 
@@ -282,6 +294,9 @@ for the PrintFast origins, honeypot field `_hp` must be empty.
 | --- | --- | --- | --- |
 | GET | `/` | — | `{ settings: Settings }` |
 | PUT | `/general` | `Settings['general']` | `{ settings }` |
+| GET | `/forms` | — | `{ forms: FormMailSettings, smtpConfigured: boolean }` |
+| PUT | `/forms` | `FormMailSettings` (400 with per-field `details`, e.g. `recipients[1]`) | `{ forms, smtpConfigured }` |
+| POST | `/forms/test` | — | `{ ok: true, messageId, sentTo }`; sends a sample notification to the saved recipients |
 | PUT | `/smtp` | `Settings['smtp']` minus `hasPassword`, plus `pass?: string` (blank keeps the saved one) | `{ settings }` |
 | POST | `/smtp/test` | `{ to: string }` | `{ ok: true, messageId }` or `502 { error }` with the SMTP error |
 | GET | `/server` | — | `{ stats: ServerStats }` |

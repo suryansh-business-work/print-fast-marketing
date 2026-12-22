@@ -7,6 +7,7 @@ import type { Permission } from '../../types';
 import GeneralTab from './GeneralTab';
 import PreferencesTab from './PreferencesTab';
 import SmtpTab from './SmtpTab';
+import FormsTab from './FormsTab';
 import AdminsTab from './AdminsTab';
 import ServerTab from './ServerTab';
 import ProfileTab from './ProfileTab';
@@ -43,6 +44,15 @@ const TABS: TabDef[] = [
     element: <PreferencesTab />,
   },
   { key: 'smtp', label: 'Email (SMTP)', perm: 'settings', element: <SmtpTab /> },
+  {
+    key: 'forms',
+    label: 'Form submissions',
+    title: 'Form submissions',
+    subtitle: 'Who is emailed when someone fills in a form on the website, and whether the visitor gets a confirmation.',
+    perm: 'settings',
+    feature: 'forms',
+    element: <FormsTab />,
+  },
   { key: 'seo', label: 'SEO & GEO', title: 'SEO & GEO', subtitle: 'How print-fast.com, the shop and the blog appear in Google, social shares and AI search.', perm: 'settings', feature: 'seo', element: <SeoTab /> },
   {
     key: 'files',

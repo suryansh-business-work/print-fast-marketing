@@ -27,7 +27,7 @@ export async function loadSmtp(): Promise<SmtpConfig> {
 }
 
 export async function sendMail(
-  msg: { to: string; subject: string; html: string; text: string; replyTo?: string },
+  msg: { to: string | string[]; subject: string; html: string; text: string; replyTo?: string },
   smtp?: SmtpConfig,
 ) {
   const cfg = smtp ?? (await loadSmtp());

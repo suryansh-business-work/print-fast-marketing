@@ -149,23 +149,43 @@ export function testEmail(p: { by: string }) {
 
 const pretty = (k: string) => k.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 
-export function submissionEmail(p: { form: string; fields: Record<string, string>; pageUrl: string; id: string }) {
+/** `test` marks the sample sent from Settings → Form submissions: no real submission to open. */
+export function submissionEmail(p: { form: string; fields: Record<string, string>; pageUrl: string; id: string; test?: boolean }) {
   const rows = Object.entries(p.fields)
     .slice(0, 40)
     .map(([k, v]) => `<tr><td class="k">${escapeHtml(pretty(k))}</td><td>${escapeHtml(v).replace(/\n/g, '<br />')}</td></tr>`)
     .join('');
-  const heading = `New ${pretty(p.form)} submission`;
+  const heading = p.test ? 'Test form notification' : `New ${pretty(p.form)} submission`;
   const html = compile(
     layout({
-      preheader: `A visitor submitted the ${p.form} form on print-fast.com.`,
+      preheader: p.test ? 'A sample of the e-mail you get for every form submission.' : `A visitor submitted the ${p.form} form on print-fast.com.`,
       heading,
       body: [
-        text(p.pageUrl ? `Submitted from <a href="${escapeHtml(p.pageUrl)}">${escapeHtml(p.pageUrl)}</a>` : 'Submitted on the website.'),
+        text(p.test ? 'This is a sample. Nothing was submitted on the website.' : p.pageUrl ? `Submitted from <a href="${escapeHtml(p.pageUrl)}">${escapeHtml(p.pageUrl)}</a>` : 'Submitted on the website.'),
         `<mj-table css-class="kv" padding-top="4px">${rows}</mj-table>`,
-        button(adminUrl(`/submissions?open=${p.id}`), 'View in admin'),
+        button(adminUrl(p.test ? '/settings/forms' : `/submissions?open=${p.id}`), p.test ? 'Open form settings' : 'View in admin'),
       ].join('\n'),
     }),
   );
   const text_ = Object.entries(p.fields).map(([k, v]) => `${pretty(k)}: ${v}`).join('\n');
   return { subject: `${heading} — PrintFast`, html, text: `${heading}\n${p.pageUrl}\n\n${text_}` };
+}
+
+/**
+ * Thank-you to the visitor (Settings → Form submissions). The subject and message are the
+ * admin's own words. The visitor's answers are never repeated here: the address comes from a
+ * public form, so echoing their text to it would let anyone send arbitrary text to anyone.
+ */
+export function submissionReceiptEmail(p: { subject: string; message: string }) {
+  const html = compile(
+    layout({
+      preheader: p.message.split('\n')[0].slice(0, 120),
+      heading: p.subject,
+      body: [
+        text(escapeHtml(p.message).replace(/\n/g, '<br />')),
+        small('You are receiving this because this address was entered on a form at print-fast.com. If that wasn’t you, you can ignore this e-mail.'),
+      ].join('\n'),
+    }),
+  );
+  return { subject: p.subject, html, text: `${p.message}\n\nYou are receiving this because this address was entered on a form at print-fast.com. If that wasn’t you, you can ignore this e-mail.` };
 }

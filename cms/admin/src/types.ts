@@ -122,7 +122,6 @@ export interface Settings {
   general: {
     siteName: string;
     adminEmail: string;
-    notifyOnSubmission: boolean;
   };
   smtp: {
     host: string;
@@ -133,6 +132,16 @@ export interface Settings {
     fromName: string;
     fromEmail: string;
   };
+}
+
+/** Settings → Form submissions (server: lib/formSettings.ts). */
+export interface FormMailSettings {
+  enabled: boolean;
+  recipients: string[];
+  replyToSubmitter: boolean;
+  confirmSubmitter: boolean;
+  confirmSubject: string;
+  confirmMessage: string;
 }
 
 export type SmtpInput = Omit<Settings['smtp'], 'hasPassword'> & { pass?: string };

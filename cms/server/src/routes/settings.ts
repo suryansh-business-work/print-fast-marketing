@@ -4,10 +4,11 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import * as yup from 'yup';
 import { getSettingsDoc, serializeSettings } from '../models/Setting.js';
-import { ah, validate } from '../lib/http.js';
+import { ah, HttpError, validate } from '../lib/http.js';
 import { encryptSecret } from '../lib/crypto.js';
 import { sendMail } from '../lib/mailer.js';
-import { testEmail } from '../lib/emails.js';
+import { submissionEmail, testEmail } from '../lib/emails.js';
+import { formSettingsSchema, resolveFormSettings } from '../lib/formSettings.js';
 import { diskStats, dirUsage } from '../lib/uploads.js';
 import { config } from '../config.js';
 import { invalidateSeo, loadSeoState } from '../lib/seo.js';
@@ -51,12 +52,50 @@ settingsRouter.put('/general', ah(async (req, res) => {
   const body = await validate(yup.object({
     siteName: yup.string().trim().required('Site name is required').max(80),
     adminEmail: yup.string().trim().lowercase().email('Enter a valid e-mail').required('Admin e-mail is required'),
-    notifyOnSubmission: yup.boolean().default(true),
   }), req.body);
   const s = await getSettingsDoc();
-  s.set('general', body);
+  // Path by path: general.notifyOnSubmission (legacy) must survive until Form submissions is saved.
+  s.set('general.siteName', body.siteName);
+  s.set('general.adminEmail', body.adminEmail);
   await s.save();
   res.json({ settings: serializeSettings(s) });
+}));
+
+// --- Form submissions: who gets an e-mail for each website form (lib/formSettings.ts) ---------
+const formsPayload = (s: Awaited<ReturnType<typeof getSettingsDoc>>) => ({
+  forms: resolveFormSettings(s),
+  smtpConfigured: Boolean(s.smtp?.host && (s.smtp?.fromEmail || s.smtp?.user)),
+});
+
+settingsRouter.get('/forms', ah(async (_req, res) => {
+  res.json(formsPayload(await getSettingsDoc()));
+}));
+
+settingsRouter.put('/forms', ah(async (req, res) => {
+  const body = await validate(formSettingsSchema, req.body);
+  const s = await getSettingsDoc();
+  s.set('forms', body);
+  s.markModified('forms');
+  await s.save();
+  res.json(formsPayload(s));
+}));
+
+/** Sends a sample notification to the saved recipients, so the real path can be checked end to end. */
+settingsRouter.post('/forms/test', ah(async (req, res) => {
+  const { recipients } = resolveFormSettings(await getSettingsDoc());
+  if (!recipients.length) throw new HttpError(400, 'Save at least one recipient first, then send the test.');
+  const by = req.admin!.name || req.admin!.email;
+  const info = await sendMail({
+    to: recipients,
+    ...submissionEmail({
+      form: 'test',
+      fields: { Name: 'Sample Visitor', Email: 'visitor@example.com', Message: `This is a test notification sent by ${by}. Real submissions look like this.` },
+      pageUrl: '',
+      id: '',
+      test: true,
+    }),
+  });
+  res.json({ ok: true, messageId: info.messageId, sentTo: recipients });
 }));
 
 settingsRouter.put('/smtp', ah(async (req, res) => {

@@ -7,6 +7,7 @@ const schema = new Schema(
     general: {
       siteName: { type: String, default: 'PrintFast' },
       adminEmail: { type: String, default: '' },
+      /** Legacy: replaced by `forms` (Settings → Form submissions); only read until `forms` is first saved. */
       notifyOnSubmission: { type: Boolean, default: true },
     },
     smtp: {
@@ -18,6 +19,8 @@ const schema = new Schema(
       fromName: { type: String, default: 'PrintFast' },
       fromEmail: { type: String, default: '' },
     },
+    /** Form-submission e-mail: lib/formSettings.ts formSettingsSchema; validated on save. null = derived from `general`. */
+    forms: { type: Schema.Types.Mixed, default: null },
     /** lib/seoSchema.ts seoSettingsSchema; validated on save. */
     seo: { type: Schema.Types.Mixed, default: null },
     /** lib/seoSchema.ts trackingSchema; validated on save. */
@@ -59,7 +62,6 @@ export const serializeSettings = (s: Awaited<ReturnType<typeof getSettingsDoc>>)
   general: {
     siteName: s.general?.siteName ?? 'PrintFast',
     adminEmail: s.general?.adminEmail ?? '',
-    notifyOnSubmission: s.general?.notifyOnSubmission ?? true,
   },
   smtp: {
     host: s.smtp?.host ?? '',
