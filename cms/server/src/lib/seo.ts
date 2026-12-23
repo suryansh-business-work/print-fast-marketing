@@ -380,14 +380,17 @@ if(c.meta){if(m&&!s.meta){s.meta=1;if(!window.fbq){var n=window.fbq=function(){n
 if(c.oai){if(m&&!s.oai&&!window.oaiq){s.oai=1;var q=function(){q.q.push(arguments)};q.q=[];window.oaiq=q;load('https://bzrcdn.openai.com/sdk/oaiq.min.js');window.oaiq('consent',true);window.oaiq('init',{pixelId:c.oai});window.oaiq('measure','page_viewed',{type:'contents'})}else if(s.oai)window.oaiq('consent',m)}
 if(c.li&&m&&!s.li){s.li=1;window._linkedin_partner_id=c.li;window._linkedin_data_partner_ids=[c.li];load('https://snap.licdn.com/li.lms-analytics/insight.min.js')}
 document.querySelectorAll('template[data-pf-snippet]').forEach(function(t){var k=t.getAttribute('data-category');if(t.getAttribute('data-done')||!(k==='necessary'||(k==='analytics'&&a)||(k==='marketing'&&m)))return;t.setAttribute('data-done','1');var to=t.getAttribute('data-placement')==='head'?document.head:document.body;Array.prototype.forEach.call(t.content.childNodes,function(n){if(n.nodeName==='SCRIPT'){var e=document.createElement('script');for(var i=0;i<n.attributes.length;i++)e.setAttribute(n.attributes[i].name,n.attributes[i].value);e.text=n.textContent;to.appendChild(e)}else to.appendChild(n.cloneNode(true))})})}
+if(c.gac||c.oac){window.__pfCampaignIds={ga4:c.gac||'',oai:c.oac||''};window.dispatchEvent(new Event('pf-campaign-ids'))}
 run(cats());window.addEventListener('pf-cookie-change',function(e){run(e.detail||cats())});window.addEventListener('storage',function(e){if(e.key===K)run(cats())});
 window.addEventListener('pf-campaign-lead',function(){var p=cats();if(p.analytics&&s.ga)window.gtag('event','generate_lead');if(p.marketing&&s.meta)window.fbq('track','Lead');if(p.marketing&&s.oai)window.oaiq('measure','lead_created',{type:'customer_action'})})})();`;
 
 function trackingConfig(t: TrackingSettings, pageHasCampaignTags: boolean) {
   const cfg: Record<string, string> = {};
-  // Landing pages load GA4 and the OpenAI pixel themselves (CampaignMeasurement.astro).
-  if (t.ga4Id && !pageHasCampaignTags) cfg.ga4 = t.ga4Id;
-  if (t.openaiPixelId && !pageHasCampaignTags) cfg.oai = t.openaiPixelId;
+  // Landing pages load GA4 and the OpenAI pixel themselves (CampaignMeasurement.astro, which adds the
+  // campaign parameters). Both IDs still come from Settings → Tracking & pixels: on those pages they are
+  // handed over as `gac` / `oac` (window.__pfCampaignIds + a 'pf-campaign-ids' event) instead of `ga4` / `oai`.
+  if (t.ga4Id) cfg[pageHasCampaignTags ? 'gac' : 'ga4'] = t.ga4Id;
+  if (t.openaiPixelId) cfg[pageHasCampaignTags ? 'oac' : 'oai'] = t.openaiPixelId;
   if (t.gtmId) cfg.gtm = t.gtmId;
   if (t.googleAdsId) cfg.ads = t.googleAdsId;
   if (t.metaPixelId) cfg.meta = t.metaPixelId;
@@ -395,9 +398,16 @@ function trackingConfig(t: TrackingSettings, pageHasCampaignTags: boolean) {
   return { cfg, snippets: t.snippets.filter((s) => s.enabled && s.html.trim()) };
 }
 
+/** True when Settings → Tracking & pixels has anything to inject, so pages must pass through the CMS to get it. */
+export function trackingConfigured(): boolean {
+  if (!state) return false;
+  const { cfg, snippets } = trackingConfig(state.tracking, false);
+  return Object.keys(cfg).length > 0 || snippets.length > 0;
+}
+
 /**
- * Tracking alone (no other SEO changes): for pages served while Settings → SEO & GEO is off.
- * Tracking is its own setting and applies to every page either way.
+ * Tracking alone (no other SEO changes): for pages served while Settings → SEO & GEO is off, and for
+ * landing pages (/lp/…). Tracking is its own setting and applies to every page either way.
  */
 export function applyTracking(html: string): string {
   const st = state;

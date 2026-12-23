@@ -121,9 +121,9 @@ overriding for local cross-site testing. In CI these come from
 
 ## Landing-page campaign measurement
 
-The two campaign forms use the ROAS API to verify Zoho acceptance. Deploy the API with the marketing site. The OpenAI web data source is **PrintFast Website | Lead Conversions DM + DG**, pixel ID `GffUci8Wt5Hyh5ZqxniCK1`. Marketing consent enables `page_viewed` and `lead_created`. Analytics consent enables GA4 `page_view` and `generate_lead`.
+The two campaign forms use the ROAS API to verify Zoho acceptance. Deploy the API with the marketing site. The OpenAI web data source is **PrintFast Website | Lead Conversions DM + DG**. Marketing consent enables `page_viewed` and `lead_created`. Analytics consent enables GA4 `page_view` and `generate_lead`.
 
-Set `PUBLIC_GA4_MEASUREMENT_ID` to the GA4 web stream ID in the root `.env` for local builds. Production builds read the GitHub Actions repository secret of the same name, with the repository variable as a fallback. In GA4, mark `generate_lead` as a key event and register event-scoped custom dimensions for `ad_group_id` and `ad_id` to report on those parameters.
+No tracking ID lives in this repo or in a build secret. The GA4 measurement ID and the OpenAI pixel ID come from the CMS admin (Settings → Tracking & pixels), the same IDs the rest of the site uses. The CMS writes them into the HTML of every page on the server, landing pages included (`/lp/…`), and `CampaignMeasurement` reads them from there and adds the campaign parameters. Changing them in the admin applies to every page, no deploy needed. In GA4, mark `generate_lead` as a key event and register event-scoped custom dimensions for `ad_group_id` and `ad_id` to report on those parameters.
 
 Campaign destination templates:
 

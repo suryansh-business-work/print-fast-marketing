@@ -25,7 +25,7 @@ import { seoRouter } from './routes/seo.js';
 import { featuresRouter, loadFeatures } from './routes/features.js';
 import { aiRouter } from './routes/ai.js';
 import { featureOn, requireFeature } from './lib/features.js';
-import { applySeo, applyTracking, llmsTxt, pagesSitemap, robotsTxt, seoStateNow, startSeoState } from './lib/seo.js';
+import { applySeo, applyTracking, llmsTxt, pagesSitemap, robotsTxt, seoStateNow, startSeoState, trackingConfigured } from './lib/seo.js';
 import { fetchOriginal } from './lib/siteShell.js';
 import { connectionsRouter, MCP_PATH, mcpUrl } from './routes/connections.js';
 import { mcpAuthRouter, getOAuthProtectedResourceMetadataUrl } from '@modelcontextprotocol/sdk/server/auth/router.js';
@@ -324,14 +324,29 @@ function mountPages(handler: AstroHandler) {
   app.use(ah(async (req, res, next) => {
     if ((req.method !== 'GET' && req.method !== 'HEAD') || req.get(SHELL_HEADER)) return next();
     const slug = req.path.replace(/^\/+|\/+$/g, '').toLowerCase();
-    if (slug && (!PAGE_PATH.test(slug) || RESERVED_ROOTS.includes(slug.split('/')[0]))) return next();
     const site = siteForHost(req);
+    if (slug.split('/')[0] === 'lp') {
+      // Landing pages stay hand-built (no builder pages, SEO or menus), but they get the tracking set in
+      // Settings → Tracking & pixels in the HTML itself, like every other page.
+      if (!trackingConfigured() || req.path !== `/${slug}/` || !PAGE_PATH.test(slug)) return next();
+      const key = `track:${site}:${slug}`;
+      let html = getRendered(key);
+      if (!html) {
+        const original = await fetchOriginal(site, req.path, false, 60_000);
+        if (!original) return next();
+        html = applyTracking(original);
+        setRendered(key, html);
+      }
+      return sendPage(res, html, false);
+    }
+    if (slug && (!PAGE_PATH.test(slug) || RESERVED_ROOTS.includes(slug.split('/')[0]))) return next();
     if (!isPublished(site, slug)) {
       // A built-in page: serve the static original with live SEO, overrides and tracking.
       const path = slug ? `/${slug}/` : '/';
       // Also served when a menu of the site is managed in the CMS (Navigation), so the new menu shows.
       // Also when the blog is off: the page is served through the CMS so links to /blog leave its menus.
-      if ((!seoOn() && !navigationActive(site) && blogEnabled()) || req.path !== path || !isKnownSitePage(site, path)) return next();
+      // Also when tracking is set up (Settings → Tracking & pixels), so it is in the HTML even with SEO off.
+      if ((!seoOn() && !navigationActive(site) && blogEnabled() && !trackingConfigured()) || req.path !== path || !isKnownSitePage(site, path)) return next();
       const key = `seo:${site}:${path}`;
       let html = getRendered(key);
       if (!html) {

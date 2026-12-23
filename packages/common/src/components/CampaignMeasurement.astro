@@ -1,9 +1,18 @@
----
-const gaId = import.meta.env.PUBLIC_GA4_MEASUREMENT_ID || '';
----
-<script define:vars={{ gaId }}>
+<script is:inline>
 (() => {
-  window.__pfCampaignTags = true; // site-wide tracking (TrackingTags.astro) then skips GA4 and the OpenAI pixel
+  // Site-wide tracking (TrackingTags.astro) then skips GA4 and the OpenAI pixel here. Their IDs are not
+  // set in this file: the CMS (Settings → Tracking & pixels) hands them over once tracking.js has loaded,
+  // as window.__pfCampaignIds = { ga4, oai } plus a 'pf-campaign-ids' event.
+  window.__pfCampaignTags = true;
+  const gaPattern = /^G-[A-Z0-9]+$/;
+  const pixelPattern = /^[A-Za-z0-9_-]{6,40}$/;
+  let gaId = '', pixelId = '';
+  function readIds() {
+    const ids = window.__pfCampaignIds || {};
+    if (gaPattern.test(ids.ga4 || '')) gaId = ids.ga4;
+    if (pixelPattern.test(ids.oai || '')) pixelId = ids.oai;
+  }
+  readIds();
   const consentKey = 'pf-cookie-consent-v1';
   const campaignKey = 'pf-campaign-session';
   const fields = {
@@ -46,7 +55,7 @@ const gaId = import.meta.env.PUBLIC_GA4_MEASUREMENT_ID || '';
     analytics = prefs.analytics === true;
     marketing = prefs.marketing === true;
     updateCampaign();
-    if (marketing && !pixelStarted) {
+    if (marketing && pixelId && !pixelStarted) {
       if (!window.oaiq) {
         const queue = function () { queue.q.push(arguments); };
         queue.q = [];
@@ -54,15 +63,15 @@ const gaId = import.meta.env.PUBLIC_GA4_MEASUREMENT_ID || '';
         loadScript('https://bzrcdn.openai.com/sdk/oaiq.min.js');
       }
       window.oaiq('consent', true);
-      window.oaiq('init', { pixelId: 'GffUci8Wt5Hyh5ZqxniCK1' });
+      window.oaiq('init', { pixelId });
       pixelStarted = true;
     } else if (pixelStarted) window.oaiq('consent', marketing);
-    if (marketing && !pixelViewed) {
+    if (marketing && pixelStarted && !pixelViewed) {
       window.oaiq('measure', 'page_viewed', { type: 'contents' });
       pixelViewed = true;
     }
 
-    if (!/^G-[A-Z0-9]+$/.test(gaId)) return;
+    if (!gaId) return;
     window['ga-disable-' + gaId] = !analytics;
     const consent = { analytics_storage: analytics ? 'granted' : 'denied',
       ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
@@ -80,13 +89,17 @@ const gaId = import.meta.env.PUBLIC_GA4_MEASUREMENT_ID || '';
       googleViewed = true;
     }
   }
+  window.addEventListener('pf-campaign-ids', () => {
+    readIds();
+    applyConsent(readConsent());
+  });
   window.addEventListener('pf-cookie-change', e => applyConsent(e.detail));
   window.addEventListener('storage', e => {
     if (!e.key || e.key === consentKey) applyConsent(readConsent());
   });
   window.addEventListener('pageshow', e => { if (e.persisted) applyConsent(readConsent()); });
   window.addEventListener('pf-campaign-lead', () => {
-    if (marketing) window.oaiq('measure', 'lead_created', { type: 'customer_action' });
+    if (marketing && pixelStarted) window.oaiq('measure', 'lead_created', { type: 'customer_action' });
     if (analytics && googleStarted) window.gtag('event', 'generate_lead', googleParams());
   });
   applyConsent(readConsent());
