@@ -349,7 +349,7 @@ export function applySeo(html: string, ctx: SeoContext): string {
   }
 
   // --- tracking ------------------------------------------------------------------------
-  if (!ctx.preview) injectTracking(root, head, tracking, html.includes('oaiq.min.js'));
+  if (!ctx.preview) injectTracking(root, head, tracking, isCampaignPage(html));
 
   const out = root.toString();
   return /^\s*<!doctype/i.test(out) ? out : `<!DOCTYPE html>\n${out}`;
@@ -362,8 +362,35 @@ const stripEmpty = (f: Partial<SeoFields>) =>
 const ldJson = (data: unknown) => JSON.stringify(data).replace(/</g, '\\u003c');
 
 // ---------------------------------------------------------------------------
-// Tracking: one small loader, consent-gated per category.
+// Tracking. Settings → Tracking & pixels is the only place IDs and snippets live.
+//
+// injectTracking writes the standard tags into the <head> of every page the CMS serves, so they are in
+// the HTML a crawler or "view source" sees:
+//  - Google (GA4, Google Ads, Tag Manager): the real gtag.js / GTM tags, with Consent Mode v2 set to
+//    "denied" until the visitor accepts that category in the cookie banner (pf-cookie-consent-v1 and the
+//    pf-cookie-change event).
+//  - Meta, OpenAI, LinkedIn: their standard snippets, written as inert text/plain scripts that run once
+//    Marketing is accepted (they have no consent mode of their own).
+//  - Custom snippets: <template>s released by their category.
+// trackingScript is the same from one script, for pages that do not pass through the CMS.
 // ---------------------------------------------------------------------------
+
+/** Releases the custom snippets (<template data-pf-snippet>) whose category is accepted. Uses `a` (analytics) and `m` (marketing). */
+const ACTIVATE_SNIPPETS = `document.querySelectorAll('template[data-pf-snippet]').forEach(function(t){var k=t.getAttribute('data-category');if(t.getAttribute('data-done')||!(k==='necessary'||(k==='analytics'&&a)||(k==='marketing'&&m)))return;t.setAttribute('data-done','1');var to=t.getAttribute('data-placement')==='head'?document.head:document.body;Array.prototype.forEach.call(t.content.childNodes,function(n){if(n.nodeName==='SCRIPT'){var e=document.createElement('script');for(var i=0;i<n.attributes.length;i++)e.setAttribute(n.attributes[i].name,n.attributes[i].value);e.text=n.textContent;to.appendChild(e)}else to.appendChild(n.cloneNode(true))})})`;
+
+/** Runs after the head tags: follows the cookie banner (Google consent, inert pixels, custom snippets). It runs again on
+ *  DOMContentLoaded because snippets placed at the end of the body do not exist yet when it first runs. */
+const SERVER_RUNTIME = `(function(){var K='pf-cookie-consent-v1',s={};
+function cats(){try{return(JSON.parse(localStorage.getItem(K))||{}).categories||{}}catch(e){return{}}}
+function run(p){var a=p.analytics===true,m=p.marketing===true;
+if(window.gtag)window.gtag('consent','update',{analytics_storage:a?'granted':'denied',ad_storage:m?'granted':'denied',ad_user_data:m?'granted':'denied',ad_personalization:m?'granted':'denied'});
+document.querySelectorAll('script[type="text/plain"][data-pf-tag]').forEach(function(t){var k=t.getAttribute('data-pf-tag');if(s[k]||!(t.getAttribute('data-pf-category')==='analytics'?a:m))return;s[k]=1;var e=document.createElement('script');e.text=t.textContent;t.parentNode.insertBefore(e,t.nextSibling)});
+if(s.meta&&window.fbq)window.fbq('consent',m?'grant':'revoke');
+if(s.oai&&window.oaiq)window.oaiq('consent',m);
+${ACTIVATE_SNIPPETS}}
+run(cats());document.addEventListener('DOMContentLoaded',function(){run(cats())});window.addEventListener('pf-cookie-change',function(e){run(e.detail||cats())});window.addEventListener('storage',function(e){if(e.key===K)run(cats())})})();`;
+
+/** Fallback loader (tracking.js): builds the same tags in the browser, per category, for pages the CMS did not serve. */
 const LOADER = `(function(){var c=JSON.parse(document.getElementById('pf-tags').textContent),K='pf-cookie-consent-v1',s={};
 function cats(){try{return(JSON.parse(localStorage.getItem(K))||{}).categories||{}}catch(e){return{}}}
 function load(u){var e=document.createElement('script');e.async=true;e.src=u;document.head.appendChild(e)}
@@ -379,29 +406,81 @@ if(c.gtm&&(a||m)&&!s.gtm){s.gtm=1;window.dataLayer.push({'gtm.start':Date.now(),
 if(c.meta){if(m&&!s.meta){s.meta=1;if(!window.fbq){var n=window.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!window._fbq)window._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];load('https://connect.facebook.net/en_US/fbevents.js')}window.fbq('consent','grant');window.fbq('init',c.meta);window.fbq('track','PageView')}else if(s.meta)window.fbq('consent',m?'grant':'revoke')}
 if(c.oai){if(m&&!s.oai&&!window.oaiq){s.oai=1;var q=function(){q.q.push(arguments)};q.q=[];window.oaiq=q;load('https://bzrcdn.openai.com/sdk/oaiq.min.js');window.oaiq('consent',true);window.oaiq('init',{pixelId:c.oai});window.oaiq('measure','page_viewed',{type:'contents'})}else if(s.oai)window.oaiq('consent',m)}
 if(c.li&&m&&!s.li){s.li=1;window._linkedin_partner_id=c.li;window._linkedin_data_partner_ids=[c.li];load('https://snap.licdn.com/li.lms-analytics/insight.min.js')}
-document.querySelectorAll('template[data-pf-snippet]').forEach(function(t){var k=t.getAttribute('data-category');if(t.getAttribute('data-done')||!(k==='necessary'||(k==='analytics'&&a)||(k==='marketing'&&m)))return;t.setAttribute('data-done','1');var to=t.getAttribute('data-placement')==='head'?document.head:document.body;Array.prototype.forEach.call(t.content.childNodes,function(n){if(n.nodeName==='SCRIPT'){var e=document.createElement('script');for(var i=0;i<n.attributes.length;i++)e.setAttribute(n.attributes[i].name,n.attributes[i].value);e.text=n.textContent;to.appendChild(e)}else to.appendChild(n.cloneNode(true))})})}
-if(c.gac||c.oac){window.__pfCampaignIds={ga4:c.gac||'',oai:c.oac||''};window.dispatchEvent(new Event('pf-campaign-ids'))}
+${ACTIVATE_SNIPPETS}}
 run(cats());window.addEventListener('pf-cookie-change',function(e){run(e.detail||cats())});window.addEventListener('storage',function(e){if(e.key===K)run(cats())});
 window.addEventListener('pf-campaign-lead',function(){var p=cats();if(p.analytics&&s.ga)window.gtag('event','generate_lead');if(p.marketing&&s.meta)window.fbq('track','Lead');if(p.marketing&&s.oai)window.oaiq('measure','lead_created',{type:'customer_action'})})})();`;
 
-function trackingConfig(t: TrackingSettings, pageHasCampaignTags: boolean) {
+const activeSnippets = (t: TrackingSettings) => t.snippets.filter((s) => s.enabled && s.html.trim());
+
+function trackingConfig(t: TrackingSettings) {
   const cfg: Record<string, string> = {};
-  // Landing pages load GA4 and the OpenAI pixel themselves (CampaignMeasurement.astro, which adds the
-  // campaign parameters). Both IDs still come from Settings → Tracking & pixels: on those pages they are
-  // handed over as `gac` / `oac` (window.__pfCampaignIds + a 'pf-campaign-ids' event) instead of `ga4` / `oai`.
-  if (t.ga4Id) cfg[pageHasCampaignTags ? 'gac' : 'ga4'] = t.ga4Id;
-  if (t.openaiPixelId) cfg[pageHasCampaignTags ? 'oac' : 'oai'] = t.openaiPixelId;
+  if (t.ga4Id) cfg.ga4 = t.ga4Id;
+  if (t.openaiPixelId) cfg.oai = t.openaiPixelId;
   if (t.gtmId) cfg.gtm = t.gtmId;
   if (t.googleAdsId) cfg.ads = t.googleAdsId;
   if (t.metaPixelId) cfg.meta = t.metaPixelId;
   if (t.linkedinPartnerId) cfg.li = t.linkedinPartnerId;
-  return { cfg, snippets: t.snippets.filter((s) => s.enabled && s.html.trim()) };
+  return { cfg, snippets: activeSnippets(t) };
+}
+
+/** IDs are validated when saved; any other character is dropped here as well, so an ID can never break out of a script or an attribute. */
+const cleanId = (v: string) => v.replace(/[^A-Za-z0-9_-]/g, '');
+/** An ID as a single-quoted JS string. */
+const idLit = (v: string) => `'${cleanId(v)}'`;
+
+/** Landing pages carry CampaignMeasurement.astro, which sends GA4's page_view itself, with the campaign parameters. */
+const isCampaignPage = (html: string) => html.includes('__pfCampaignTags');
+
+/** GA4, Google Ads and Tag Manager: Google's standard tags, with Consent Mode v2 denied until the banner says otherwise. */
+function googleTags(t: TrackingSettings, campaign: boolean) {
+  const { ga4Id: ga, googleAdsId: ads, gtmId: gtm } = t;
+  if (!ga && !ads && !gtm) return '';
+  const lib = ga || ads;
+  const denied = `{analytics_storage:'denied',ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',wait_for_update:500}`;
+  const stored = `(function(){try{var c=(JSON.parse(localStorage.getItem('pf-cookie-consent-v1'))||{}).categories||{},a=c.analytics===true,m=c.marketing===true;gtag('consent','update',{analytics_storage:a?'granted':'denied',ad_storage:m?'granted':'denied',ad_user_data:m?'granted':'denied',ad_personalization:m?'granted':'denied'})}catch(e){}})();`;
+  return (
+    (lib ? `<script async src="https://www.googletagmanager.com/gtag/js?id=${cleanId(lib)}"></script>` : '') +
+    `<script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('consent','default',${denied});${stored}` +
+    (lib ? `gtag('js',new Date());` : '') +
+    (ga ? `gtag('config',${idLit(ga)}${campaign ? ',{send_page_view:false}' : ''});` : '') +
+    (ads ? `gtag('config',${idLit(ads)});` : '') +
+    (campaign && ga ? `window.__pfGa4Id=${idLit(ga)};` : '') +
+    `</script>` +
+    (gtm
+      ? `<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f)})(window,document,'script','dataLayer',${idLit(gtm)});</script>`
+      : '')
+  );
+}
+
+/** Meta, OpenAI and LinkedIn: their standard snippets, inert (text/plain) until Marketing is accepted. */
+function pixelTags(t: TrackingSettings) {
+  const block = (tag: string, code: string) => `<script type="text/plain" data-pf-tag="${tag}" data-pf-category="marketing">${code}</script>`;
+  let out = '';
+  if (t.metaPixelId) {
+    out += block(
+      'meta',
+      `!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('consent','grant');fbq('init',${idLit(t.metaPixelId)});fbq('track','PageView');`,
+    );
+  }
+  if (t.openaiPixelId) {
+    out += block(
+      'oai',
+      `(function(){if(window.oaiq)return;var q=function(){q.q.push(arguments)};q.q=[];window.oaiq=q;var s=document.createElement('script');s.async=true;s.src='https://bzrcdn.openai.com/sdk/oaiq.min.js';document.head.appendChild(s)})();oaiq('consent',true);oaiq('init',{pixelId:${idLit(t.openaiPixelId)}});oaiq('measure','page_viewed',{type:'contents'});`,
+    );
+  }
+  if (t.linkedinPartnerId) {
+    out += block(
+      'li',
+      `_linkedin_partner_id=${idLit(t.linkedinPartnerId)};window._linkedin_data_partner_ids=window._linkedin_data_partner_ids||[];window._linkedin_data_partner_ids.push(_linkedin_partner_id);(function(l){if(!l){window.lintrk=function(a,b){window.lintrk.q.push([a,b])};window.lintrk.q=[]}var s=document.getElementsByTagName('script')[0];var b=document.createElement('script');b.type='text/javascript';b.async=true;b.src='https://snap.licdn.com/li.lms-analytics/insight.min.js';s.parentNode.insertBefore(b,s)})(window.lintrk);`,
+    );
+  }
+  return out;
 }
 
 /** True when Settings → Tracking & pixels has anything to inject, so pages must pass through the CMS to get it. */
 export function trackingConfigured(): boolean {
   if (!state) return false;
-  const { cfg, snippets } = trackingConfig(state.tracking, false);
+  const { cfg, snippets } = trackingConfig(state.tracking);
   return Object.keys(cfg).length > 0 || snippets.length > 0;
 }
 
@@ -415,50 +494,58 @@ export function applyTracking(html: string): string {
   const root = parseHtml(html);
   const head = root.querySelector('head');
   if (!head) return html;
-  injectTracking(root, head, st.tracking, html.includes('oaiq.min.js'));
+  injectTracking(root, head, st.tracking, isCampaignPage(html));
   const out = root.toString();
   return /^\s*<!doctype/i.test(out) ? out : `<!DOCTYPE html>\n${out}`;
 }
 
 /**
- * The same tags and snippets as one script, loaded by the shared site Header and Footer
- * (packages/common/src/components/TrackingTags.astro), so every page of every site gets them,
- * including pages Nginx serves straight from the static site. It does nothing on a page
- * the CMS already injected tracking into (#pf-tags), and runs once per page.
+ * Fallback for pages that do not pass through the CMS (a CMS outage, a redirect hop, the 404 page): the
+ * same tags built in the browser, loaded by the shared site Header and Footer
+ * (packages/common/src/components/TrackingTags.astro). It does nothing on a page the CMS already wrote
+ * the tags into (#pf-tags), and runs once per page.
  */
 export function trackingScript(): string {
   const st = state;
   if (!st) return '/* tracking not loaded yet */';
-  const camp = trackingConfig(st.tracking, true);
-  const all = trackingConfig(st.tracking, false);
-  if (!Object.keys(all.cfg).length && !all.snippets.length) return '/* no tracking configured */';
+  const { cfg, snippets } = trackingConfig(st.tracking);
+  if (!Object.keys(cfg).length && !snippets.length) return '/* no tracking configured */';
   const data = {
-    cfg: all.cfg,
-    campCfg: camp.cfg,
-    snippets: all.snippets.map((s) => ({ name: s.name, category: s.category, placement: s.placement, html: s.html })),
+    cfg,
+    snippets: snippets.map((s) => ({ name: s.name, category: s.category, placement: s.placement, html: s.html })),
   };
   return `(function(){if(window.__pfTracking||document.getElementById('pf-tags'))return;window.__pfTracking=1;
 var d=${ldJson(data)};
-var camp=!!(window.__pfCampaignTags||document.querySelector('script[src*="oaiq.min.js"]'));
-var j=document.createElement('script');j.id='pf-tags';j.type='application/json';j.textContent=JSON.stringify(camp?d.campCfg:d.cfg);document.head.appendChild(j);
+var j=document.createElement('script');j.id='pf-tags';j.type='application/json';j.textContent=JSON.stringify(d.cfg);document.head.appendChild(j);
 d.snippets.forEach(function(s){var t=document.createElement('template');t.setAttribute('data-pf-snippet','');t.setAttribute('data-category',s.category);t.setAttribute('data-placement',s.placement);t.setAttribute('data-name',s.name);t.innerHTML=s.html;(s.placement==='head'?document.head:document.body).appendChild(t)});
 ${LOADER}})();`;
 }
 
-function injectTracking(root: HTMLElement, head: HTMLElement, t: TrackingSettings, pageHasCampaignTags: boolean) {
-  const { cfg, snippets } = trackingConfig(t, pageHasCampaignTags);
-  if (!Object.keys(cfg).length && !snippets.length) return;
+function injectTracking(root: HTMLElement, head: HTMLElement, t: TrackingSettings, campaign: boolean) {
+  const snippets = activeSnippets(t);
+  const google = googleTags(t, campaign);
+  const pixels = pixelTags(t);
+  if (!google && !pixels && !snippets.length) return;
   head.insertAdjacentHTML(
     'beforeend',
-    `<script id="pf-tags" type="application/json">${ldJson(cfg)}</script>` +
+    `<script id="pf-tags" type="application/json">{"mode":"server"}</script>` +
+      google +
+      pixels +
       snippets
         .filter((s) => s.placement === 'head')
         .map((s) => snippetTemplate(s))
         .join('') +
-      `<script>${LOADER}</script>`,
+      `<script>${SERVER_RUNTIME}</script>`,
   );
+  const body = root.querySelector('body');
+  if (t.gtmId) {
+    body?.insertAdjacentHTML(
+      'afterbegin',
+      `<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=${cleanId(t.gtmId)}" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>`,
+    );
+  }
   const bodyEnd = snippets.filter((s) => s.placement !== 'head');
-  if (bodyEnd.length) root.querySelector('body')?.insertAdjacentHTML('beforeend', bodyEnd.map((s) => snippetTemplate(s)).join(''));
+  if (bodyEnd.length) body?.insertAdjacentHTML('beforeend', bodyEnd.map((s) => snippetTemplate(s)).join(''));
 }
 
 const snippetTemplate = (s: TrackingSettings['snippets'][number]) =>

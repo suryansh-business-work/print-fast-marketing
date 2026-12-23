@@ -181,12 +181,13 @@ export default function TrackingTab() {
       {missing && <Alert severity="warning">Tracking settings are not available on the server yet. You can fill them in; saving will work once the server is updated.</Alert>}
       <Alert severity="info">
         <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.5 }}>
-          Every tag waits for cookie consent.
+          Every tag is written into the head of every page, on the server.
         </Typography>
         <Typography variant="body2">
-          A tag loads only after the visitor accepts its category in the site's cookie banner: Google Analytics needs <strong>Analytics</strong>; Tag Manager
-          needs <strong>Analytics</strong> or <strong>Marketing</strong>; Google Ads, Meta, OpenAI and LinkedIn need <strong>Marketing</strong>. Snippets
-          marked <strong>Necessary</strong> always load. Changes reach every website and blog page within about a minute, with no redeploy.
+          Google Analytics, Google Ads and Tag Manager are Google's standard tags in Consent Mode v2: they are in the page from the start but stay in
+          "denied" mode (no cookies) until the visitor accepts their category in the site's cookie banner. Meta, OpenAI and LinkedIn are in the head too
+          and only run once <strong>Marketing</strong> is accepted. Snippets marked <strong>Necessary</strong> always load. Changes reach every website,
+          landing and blog page within about a minute, with no redeploy.
         </Typography>
       </Alert>
 
@@ -202,7 +203,7 @@ export default function TrackingTab() {
                     name={f.key}
                     label={f.label}
                     placeholder={f.placeholder}
-                    helperText={`${f.hint} Loads after: ${f.consent} consent.`}
+                    helperText={`${f.hint} Consent needed: ${f.consent}.`}
                     slotProps={{ htmlInput: { spellCheck: false, autoCapitalize: 'characters', style: { fontFamily: mono } } }}
                   />
                 </Grid>

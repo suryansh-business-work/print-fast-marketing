@@ -1,36 +1,21 @@
 <script is:inline>
 (() => {
-  // Site-wide tracking (TrackingTags.astro) then skips GA4 and the OpenAI pixel here. Their IDs are not
-  // set in this file: the CMS (Settings → Tracking & pixels) hands them over once tracking.js has loaded,
-  // as window.__pfCampaignIds = { ga4, oai } plus a 'pf-campaign-ids' event.
+  // Marks the page as a campaign landing page. The CMS then writes GA4 into <head> with send_page_view off
+  // and exposes its ID as window.__pfGa4Id, and this script sends page_view from here with the campaign
+  // parameters. No tracking ID is set in this file: GA4, the OpenAI pixel and every other tag come from
+  // the CMS admin (Settings → Tracking & pixels).
   window.__pfCampaignTags = true;
-  const gaPattern = /^G-[A-Z0-9]+$/;
-  const pixelPattern = /^[A-Za-z0-9_-]{6,40}$/;
-  let gaId = '', pixelId = '';
-  function readIds() {
-    const ids = window.__pfCampaignIds || {};
-    if (gaPattern.test(ids.ga4 || '')) gaId = ids.ga4;
-    if (pixelPattern.test(ids.oai || '')) pixelId = ids.oai;
-  }
-  readIds();
   const consentKey = 'pf-cookie-consent-v1';
   const campaignKey = 'pf-campaign-session';
   const fields = {
     utm_source: 'campaign_source', utm_medium: 'campaign_medium', utm_campaign: 'campaign_name',
     utm_content: 'campaign_content', utm_id: 'campaign_id', ad_group_id: 'ad_group_id'
   };
-  let analytics = false, marketing = false;
-  let pixelStarted = false, googleStarted = false, pixelViewed = false, googleViewed = false;
+  let analytics = false, marketing = false, googleViewed = false;
   let campaign = {};
   function readConsent() {
     try { return JSON.parse(localStorage.getItem(consentKey))?.categories || {}; }
     catch { return {}; }
-  }
-  function loadScript(src) {
-    const script = document.createElement('script');
-    script.async = true;
-    script.src = src;
-    document.head.append(script);
   }
   function updateCampaign() {
     if (!analytics && !marketing) {
@@ -46,62 +31,35 @@
     } catch { campaign = incoming; }
   }
   function googleParams() {
-    const params = { send_to: gaId };
+    const params = { send_to: window.__pfGa4Id };
     for (const [key, name] of Object.entries(fields)) if (campaign[key]) params[name] = campaign[key];
     if (campaign.utm_content) params.ad_id = campaign.utm_content;
     return params;
   }
+  const googleReady = () => Boolean(window.__pfGa4Id && window.gtag);
   function applyConsent(prefs) {
     analytics = prefs.analytics === true;
     marketing = prefs.marketing === true;
     updateCampaign();
-    if (marketing && pixelId && !pixelStarted) {
-      if (!window.oaiq) {
-        const queue = function () { queue.q.push(arguments); };
-        queue.q = [];
-        window.oaiq = queue;
-        loadScript('https://bzrcdn.openai.com/sdk/oaiq.min.js');
-      }
-      window.oaiq('consent', true);
-      window.oaiq('init', { pixelId });
-      pixelStarted = true;
-    } else if (pixelStarted) window.oaiq('consent', marketing);
-    if (marketing && pixelStarted && !pixelViewed) {
-      window.oaiq('measure', 'page_viewed', { type: 'contents' });
-      pixelViewed = true;
-    }
-
-    if (!gaId) return;
-    window['ga-disable-' + gaId] = !analytics;
-    const consent = { analytics_storage: analytics ? 'granted' : 'denied',
-      ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
-    if (analytics && !googleStarted) {
-      window.dataLayer = window.dataLayer || [];
-      window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
-      window.gtag('consent', 'default', consent);
-      window.gtag('js', new Date());
-      window.gtag('config', gaId, { ...googleParams(), send_page_view: false });
-      loadScript('https://www.googletagmanager.com/gtag/js?id=' + gaId);
-      googleStarted = true;
-    } else if (googleStarted) window.gtag('consent', 'update', consent);
-    if (analytics && !googleViewed) {
-      window.gtag('event', 'page_view', googleParams());
-      googleViewed = true;
-    }
+    if (!analytics || googleViewed || !googleReady()) return;
+    // The head script updates Google's consent too; repeating it here keeps the order right whichever listener runs first.
+    window.gtag('consent', 'update', { analytics_storage: 'granted',
+      ad_storage: marketing ? 'granted' : 'denied', ad_user_data: marketing ? 'granted' : 'denied',
+      ad_personalization: marketing ? 'granted' : 'denied' });
+    window.gtag('event', 'page_view', googleParams());
+    googleViewed = true;
   }
-  window.addEventListener('pf-campaign-ids', () => {
-    readIds();
-    applyConsent(readConsent());
-  });
   window.addEventListener('pf-cookie-change', e => applyConsent(e.detail));
   window.addEventListener('storage', e => {
     if (!e.key || e.key === consentKey) applyConsent(readConsent());
   });
   window.addEventListener('pageshow', e => { if (e.persisted) applyConsent(readConsent()); });
   window.addEventListener('pf-campaign-lead', () => {
-    if (marketing && pixelStarted) window.oaiq('measure', 'lead_created', { type: 'customer_action' });
-    if (analytics && googleStarted) window.gtag('event', 'generate_lead', googleParams());
+    if (marketing && window.oaiq) window.oaiq('measure', 'lead_created', { type: 'customer_action' });
+    if (analytics && googleReady()) window.gtag('event', 'generate_lead', googleParams());
   });
-  applyConsent(readConsent());
+  // The head tags are written after this script when it sits in <head>, so wait for the document.
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => applyConsent(readConsent()));
+  else applyConsent(readConsent());
 })();
 </script>
